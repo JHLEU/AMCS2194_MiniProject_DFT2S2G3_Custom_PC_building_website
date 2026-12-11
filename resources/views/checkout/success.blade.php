@@ -13,7 +13,12 @@
             Order confirmed
         </h1>
         <p style="color: var(--text-muted); font-size: 0.95rem; margin-bottom: 24px; max-width: 540px; margin-left: auto; margin-right: auto;">
-            Thank you, <strong style="color: #fff;">{{ $order->customer_name }}</strong>. Your custom rig order has been securely logged and assigned to our assembly workshop.
+            Thank you, <strong style="color: #fff;">{{ $order->customer_name }}</strong>.
+            @if($order->requires_assembly)
+                Your custom rig order has been securely logged and assigned to our assembly workshop.
+            @else
+                Your hardware component order has been securely logged and routed for Testing &amp; QC before dispatch.
+            @endif
         </p>
 
         <div style="display: inline-flex; flex-direction: column; align-items: center; background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); padding: 12px 28px; border-radius: 10px; margin-bottom: 28px;">
@@ -25,7 +30,7 @@
 
         <div style="display: flex; gap: 14px; justify-content: center; flex-wrap: wrap;">
             <a href="{{ route('orders.track', ['query' => $order->order_number]) }}" class="btn btn-primary" style="padding: 12px 28px; font-weight: 600; ">
-                Track Assembly Staging &rarr;
+                {{ $order->requires_assembly ? 'Track Assembly Staging' : 'Track Order Progress' }} &rarr;
             </a>
             <a href="{{ route('home') }}" class="btn btn-outline" style="padding: 12px 24px; border-color: rgba(255,255,255,0.15);">
                 Return to Storefront

@@ -418,4 +418,111 @@ class OrderCheckoutTest extends TestCase
         $afterSerialsCount = SerialNumber::where('order_id', $order->id)->count();
         $this->assertSame($initialSerialsCount, $afterSerialsCount);
     }
+
+    public function test_hardware_catalog_order_skips_bench_assembly_while_pc_builder_order_includes_it(): void
+    {
+        $cpu = Product::where('category', 'CPU')->firstOrFail();
+        $gpu = Product::where('category', 'GPU')->firstOrFail();
+
+        // 1. Hardware Catalog component order -> requires_assembly = false (Paid -> Testing -> Ready to Ship)
+        $this->actingAs($this->customer);
+        $this->post(route('cart.add'), [
+            'product_id' => $gpu->id,
+            'quantity'   => 1,
+        ])->assertRedirect(route('cart.index'));
+
+        $this->post(route('checkout.process'), [
+            'customer_name'    => 'Catalog Buyer',
+            'customer_phone'   => '+60 12-555 0101',
+            'customer_email'   => 'catalog.buyer@example.com',
+            'shipping_address' => '101 Jalan Hardware, Kuala Lumpur',
+            'payment_method'   => Payment::METHOD_DUMMY_SANDBOX,
+            'items'            => [
+                ['product_id' => $gpu->id, 'quantity' => 1],
+            ],
+        ])->assertRedirect();
+
+        $catalogOrder = Order::where('customer_email', 'catalog.buyer@example.com')->firstOrFail();
+        $this->assertFalse($catalogOrder->requires_assembly);
+        $this->assertSame(Order::STATUS_PAID, $catalogOrder->order_status);
+
+        // Public tracker hides Bench Assembly stage for catalog component orders
+        $this->get(route('orders.track', ['query' => $catalogOrder->order_number]))
+            ->assertOk()
+            ->assertSee('Testing &amp; QC', false)
+            ->assertDontSee('Bench Assembly');
+
+        // Tech sees "Move to QC & Component Testing" (not "Start Bench Assembly") and cannot enter Assembling (422)
+        $this->actingAs($this->techStaff);
+        $this->get(route('erp.orders.show', $catalogOrder))
+            ->assertOk()
+            ->assertSee('Move to QC &amp; Component Testing', false)
+            ->assertDontSee('Start Bench Assembly');
+
+        $this->post(route('erp.orders.status', $catalogOrder), [
+            'order_status' => Order::STATUS_ASSEMBLING,
+        ])->assertStatus(422);
+
+        $this->post(route('erp.orders.status', $catalogOrder), [
+            'order_status' => Order::STATUS_TESTING,
+        ])->assertRedirect(route('erp.orders.show', $catalogOrder));
+        $this->assertSame(Order::STATUS_TESTING, $catalogOrder->fresh()->order_status);
+
+        $this->post(route('erp.orders.status', $catalogOrder), [
+            'order_status' => Order::STATUS_READY_TO_SHIP,
+        ])->assertRedirect(route('erp.orders.show', $catalogOrder));
+        $this->assertSame(Order::STATUS_READY_TO_SHIP, $catalogOrder->fresh()->order_status);
+
+        // Warehouse sees "Revert to Testing" (not "Revert to Bench Assembly") and cannot revert to Assembling (422)
+        $this->actingAs($this->warehouseStaff);
+        $this->get(route('erp.orders.show', $catalogOrder))
+            ->assertOk()
+            ->assertSee('Revert to Testing', false)
+            ->assertDontSee('Revert to Bench Assembly');
+
+        $this->post(route('erp.orders.status', $catalogOrder), [
+            'order_status' => Order::STATUS_ASSEMBLING,
+        ])->assertStatus(422);
+
+        $this->post(route('erp.orders.status', $catalogOrder), [
+            'order_status' => Order::STATUS_TESTING,
+        ])->assertRedirect(route('erp.orders.index'));
+        $this->assertSame(Order::STATUS_TESTING, $catalogOrder->fresh()->order_status);
+
+        // 2. PC Builder order -> requires_assembly = true (Paid -> Assembling -> Testing -> Ready to Ship)
+        $this->actingAs($this->customer);
+        $this->post(route('builder.checkout'), [
+            'product_ids' => [$cpu->id, $gpu->id],
+        ])->assertRedirect(route('cart.index'));
+
+        $this->post(route('checkout.process'), [
+            'customer_name'    => 'Builder Buyer',
+            'customer_phone'   => '+60 12-555 0202',
+            'customer_email'   => 'builder.buyer@example.com',
+            'shipping_address' => '202 Jalan Rig, Kuala Lumpur',
+            'payment_method'   => Payment::METHOD_DUMMY_SANDBOX,
+            'items'            => [
+                ['product_id' => $cpu->id, 'quantity' => 1],
+                ['product_id' => $gpu->id, 'quantity' => 1],
+            ],
+        ])->assertRedirect();
+
+        $buildOrder = Order::where('customer_email', 'builder.buyer@example.com')->firstOrFail();
+        $this->assertTrue($buildOrder->requires_assembly);
+
+        $this->get(route('orders.track', ['query' => $buildOrder->order_number]))
+            ->assertOk()
+            ->assertSee('Bench Assembly');
+
+        // Tech cannot skip straight from Paid -> Testing on a PC Build order (403)
+        $this->actingAs($this->techStaff);
+        $this->post(route('erp.orders.status', $buildOrder), [
+            'order_status' => Order::STATUS_TESTING,
+        ])->assertStatus(403);
+
+        $this->post(route('erp.orders.status', $buildOrder), [
+            'order_status' => Order::STATUS_ASSEMBLING,
+        ])->assertRedirect(route('erp.orders.show', $buildOrder));
+        $this->assertSame(Order::STATUS_ASSEMBLING, $buildOrder->fresh()->order_status);
+    }
 }

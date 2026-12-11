@@ -194,6 +194,9 @@
                         </td>
                         <td>
                             <span class="badge badge-neutral">{{ $order->items->count() }} Part(s)</span>
+                            <span class="badge {{ $order->requires_assembly ? 'badge-primary' : 'badge-info' }}" style="margin-left: 4px;">
+                                {{ $order->requires_assembly ? 'PC Build' : 'Components' }}
+                            </span>
                         </td>
                         @if(Auth::user()->canViewFinancials())
                             <td style="font-weight: 700; color: var(--accent);">

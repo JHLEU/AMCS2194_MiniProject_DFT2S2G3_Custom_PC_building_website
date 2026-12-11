@@ -168,22 +168,37 @@ class OrderController extends Controller
         $currentStatus = $order->order_status;
         $targetStatus = $validated['order_status'];
 
+        if (! $order->requires_assembly && $targetStatus === Order::STATUS_ASSEMBLING) {
+            abort(422, 'Hardware catalog component orders do not have a Bench Assembly stage.');
+        }
+
         if ($user->isTech() && ! $user->isAdmin()) {
-            $allowedTechTransitions = [
-                Order::STATUS_PAID       => [Order::STATUS_ASSEMBLING, Order::STATUS_CANCELLED],
-                Order::STATUS_ASSEMBLING => [Order::STATUS_TESTING, Order::STATUS_CANCELLED],
-                Order::STATUS_TESTING    => [Order::STATUS_READY_TO_SHIP, Order::STATUS_ASSEMBLING, Order::STATUS_CANCELLED],
-            ];
+            $allowedTechTransitions = $order->requires_assembly
+                ? [
+                    Order::STATUS_PAID       => [Order::STATUS_ASSEMBLING, Order::STATUS_CANCELLED],
+                    Order::STATUS_ASSEMBLING => [Order::STATUS_TESTING, Order::STATUS_CANCELLED],
+                    Order::STATUS_TESTING    => [Order::STATUS_READY_TO_SHIP, Order::STATUS_ASSEMBLING, Order::STATUS_CANCELLED],
+                ]
+                : [
+                    Order::STATUS_PAID    => [Order::STATUS_TESTING, Order::STATUS_CANCELLED],
+                    Order::STATUS_TESTING => [Order::STATUS_READY_TO_SHIP, Order::STATUS_CANCELLED],
+                ];
             $allowedTargets = $allowedTechTransitions[$currentStatus] ?? [];
             abort_unless(in_array($targetStatus, $allowedTargets, true), 403);
         } elseif ($user->isWarehouse() && ! $user->isAdmin()) {
             abort_unless($currentStatus === Order::STATUS_READY_TO_SHIP, 403);
-            $allowedWarehouseTargets = [
-                Order::STATUS_SHIPPED,
-                Order::STATUS_ASSEMBLING,
-                Order::STATUS_TESTING,
-                Order::STATUS_CANCELLED,
-            ];
+            $allowedWarehouseTargets = $order->requires_assembly
+                ? [
+                    Order::STATUS_SHIPPED,
+                    Order::STATUS_ASSEMBLING,
+                    Order::STATUS_TESTING,
+                    Order::STATUS_CANCELLED,
+                ]
+                : [
+                    Order::STATUS_SHIPPED,
+                    Order::STATUS_TESTING,
+                    Order::STATUS_CANCELLED,
+                ];
             abort_unless(in_array($targetStatus, $allowedWarehouseTargets, true), 403);
 
             if ($targetStatus === Order::STATUS_SHIPPED) {

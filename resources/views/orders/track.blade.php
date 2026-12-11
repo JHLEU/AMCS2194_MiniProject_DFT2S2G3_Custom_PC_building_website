@@ -30,15 +30,7 @@
 
     @if($trackedOrder)
         @php
-            $statuses = [
-                \App\Models\Order::STATUS_PENDING,
-                \App\Models\Order::STATUS_PAID,
-                \App\Models\Order::STATUS_ASSEMBLING,
-                \App\Models\Order::STATUS_TESTING,
-                \App\Models\Order::STATUS_READY_TO_SHIP,
-                \App\Models\Order::STATUS_SHIPPED,
-                \App\Models\Order::STATUS_COMPLETED,
-            ];
+            $statuses = array_keys($milestoneSteps);
             $currentIdx = array_search($trackedOrder->order_status, $statuses, true);
             $phone = (string) $trackedOrder->customer_phone;
             $maskedPhone = Str::mask($phone, '*', 0, max(1, strlen($phone) - 4));

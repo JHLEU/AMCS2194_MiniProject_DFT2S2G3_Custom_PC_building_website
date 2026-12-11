@@ -11,6 +11,9 @@
             <span class="badge {{ $order->status_badge_class }}" style="font-size: 0.9rem; padding: 6px 12px;">
                 ● {{ $order->order_status }}
             </span>
+            <span class="badge {{ $order->requires_assembly ? 'badge-primary' : 'badge-info' }}" style="font-size: 0.85rem; padding: 6px 12px;">
+                {{ $order->requires_assembly ? 'Custom PC Build' : 'Catalog Components' }}
+            </span>
         </div>
         <h1 style="font-size: 1.6rem; font-weight: 800; color: #fff; margin-top: 6px;">
             Order #{{ $order->order_number }}
@@ -182,16 +185,26 @@
                     @endif
 
                     @if($order->order_status === \App\Models\Order::STATUS_PAID && (Auth::user()->isAdmin() || Auth::user()->isTech()))
-                        <form action="{{ route('erp.orders.status', $order) }}" method="POST">
-                            @csrf
-                            <input type="hidden" name="order_status" value="{{ \App\Models\Order::STATUS_ASSEMBLING }}">
-                            <button type="submit" class="btn btn-primary" style="width: 100%; justify-content: center; background: #fbbf24; color: #000;">
-                                Start Bench Assembly & Cable Routing &rarr;
-                            </button>
-                        </form>
+                        @if($order->requires_assembly)
+                            <form action="{{ route('erp.orders.status', $order) }}" method="POST">
+                                @csrf
+                                <input type="hidden" name="order_status" value="{{ \App\Models\Order::STATUS_ASSEMBLING }}">
+                                <button type="submit" class="btn btn-primary" style="width: 100%; justify-content: center; background: #fbbf24; color: #000;">
+                                    Start Bench Assembly & Cable Routing &rarr;
+                                </button>
+                            </form>
+                        @else
+                            <form action="{{ route('erp.orders.status', $order) }}" method="POST">
+                                @csrf
+                                <input type="hidden" name="order_status" value="{{ \App\Models\Order::STATUS_TESTING }}">
+                                <button type="submit" class="btn btn-primary" style="width: 100%; justify-content: center; background: #c084fc; color: #000;">
+                                    Move to QC &amp; Component Testing &rarr;
+                                </button>
+                            </form>
+                        @endif
                     @endif
 
-                    @if($order->order_status === \App\Models\Order::STATUS_ASSEMBLING && (Auth::user()->isAdmin() || Auth::user()->isTech()))
+                    @if($order->order_status === \App\Models\Order::STATUS_ASSEMBLING && $order->requires_assembly && (Auth::user()->isAdmin() || Auth::user()->isTech()))
                         <form action="{{ route('erp.orders.status', $order) }}" method="POST">
                             @csrf
                             <input type="hidden" name="order_status" value="{{ \App\Models\Order::STATUS_TESTING }}">
@@ -209,13 +222,15 @@
                                 Complete QC &mdash; Mark Ready to Ship &rarr;
                             </button>
                         </form>
-                        <form action="{{ route('erp.orders.status', $order) }}" method="POST">
-                            @csrf
-                            <input type="hidden" name="order_status" value="{{ \App\Models\Order::STATUS_ASSEMBLING }}">
-                            <button type="submit" class="btn btn-outline" style="width: 100%; justify-content: center;">
-                                &larr; Revert to Bench Assembly
-                            </button>
-                        </form>
+                        @if($order->requires_assembly)
+                            <form action="{{ route('erp.orders.status', $order) }}" method="POST">
+                                @csrf
+                                <input type="hidden" name="order_status" value="{{ \App\Models\Order::STATUS_ASSEMBLING }}">
+                                <button type="submit" class="btn btn-outline" style="width: 100%; justify-content: center;">
+                                    &larr; Revert to Bench Assembly
+                                </button>
+                            </form>
+                        @endif
                     @endif
 
                     @if($order->order_status === \App\Models\Order::STATUS_READY_TO_SHIP && (Auth::user()->isAdmin() || Auth::user()->isWarehouse()))
@@ -245,13 +260,15 @@
                             </button>
                         </form>
 
-                        <form action="{{ route('erp.orders.status', $order) }}" method="POST">
-                            @csrf
-                            <input type="hidden" name="order_status" value="{{ \App\Models\Order::STATUS_ASSEMBLING }}">
-                            <button type="submit" class="btn btn-outline" style="width: 100%; justify-content: center;">
-                                &larr; Revert to Bench Assembly
-                            </button>
-                        </form>
+                        @if($order->requires_assembly)
+                            <form action="{{ route('erp.orders.status', $order) }}" method="POST">
+                                @csrf
+                                <input type="hidden" name="order_status" value="{{ \App\Models\Order::STATUS_ASSEMBLING }}">
+                                <button type="submit" class="btn btn-outline" style="width: 100%; justify-content: center;">
+                                    &larr; Revert to Bench Assembly
+                                </button>
+                            </form>
+                        @endif
                     @endif
 
                     @if($order->order_status === \App\Models\Order::STATUS_SHIPPED && Auth::user()->isAdmin())

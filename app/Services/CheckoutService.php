@@ -39,6 +39,7 @@ class CheckoutService
                 'order_number'         => $orderNumber,
                 'total_selling_amount' => 0.00,
                 'total_cost_amount'    => 0.00,
+                'requires_assembly'    => (bool) ($customerData['requires_assembly'] ?? true),
                 'order_status'         => $autoPay ? Order::STATUS_PAID : Order::STATUS_PENDING,
                 'tracking_number'      => null,
                 'carrier'              => null,

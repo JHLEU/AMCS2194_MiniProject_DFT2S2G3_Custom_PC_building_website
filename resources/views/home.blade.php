@@ -73,6 +73,7 @@
                                 <a href="{{ route('builder.index', ['product_ids' => implode(',', $build['components'])]) }}" class="btn btn-outline btn-sm">Customize</a>
                                 <form action="{{ route('cart.add') }}" method="POST" style="margin: 0;">
                                     @csrf
+                                    <input type="hidden" name="is_pc_build" value="1">
                                     @foreach($build['components'] as $componentId)
                                         <input type="hidden" name="product_ids[]" value="{{ $componentId }}">
                                     @endforeach

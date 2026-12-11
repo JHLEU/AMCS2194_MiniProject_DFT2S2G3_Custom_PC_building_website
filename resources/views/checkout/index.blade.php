@@ -126,7 +126,7 @@
                             <span class="font-mono">RM {{ number_format($totalAmount, 2) }}</span>
                         </div>
                         <div class="summary-row">
-                            <span>Assembly &amp; 24hr Stress Test</span>
+                            <span>{{ $requiresAssembly ? 'Assembly & 24hr Stress Test' : 'Component Testing & QC' }}</span>
                             <span style="color: var(--primary); font-weight: 600;">FREE (Included)</span>
                         </div>
                         <div class="summary-row">

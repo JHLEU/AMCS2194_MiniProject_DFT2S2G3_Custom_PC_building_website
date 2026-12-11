@@ -93,6 +93,12 @@
                         <span>Total components</span>
                         <span class="font-mono">{{ $totalQuantity }}</span>
                     </div>
+                    <div class="summary-row">
+                        <span>Order type</span>
+                        <span class="badge {{ $requiresAssembly ? 'badge-primary' : 'badge-neutral' }}">
+                            {{ $requiresAssembly ? 'Custom PC Build' : 'Hardware Components' }}
+                        </span>
+                    </div>
                     <div class="summary-total-row">
                         <span>Subtotal</span>
                         <span class="font-mono summary-total-amount">RM {{ number_format($subtotal, 2) }}</span>

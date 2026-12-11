@@ -23,8 +23,9 @@ class CartController extends Controller
 
         $totalQuantity = $cartItems->sum('quantity');
         $subtotal = $cartItems->sum(fn (CartItem $item) => (float) $item->product->selling_price * $item->quantity);
+        $requiresAssembly = $cartItems->contains(fn (CartItem $item) => (bool) $item->is_pc_build);
 
-        return view('cart.index', compact('cartItems', 'totalQuantity', 'subtotal'));
+        return view('cart.index', compact('cartItems', 'totalQuantity', 'subtotal', 'requiresAssembly'));
     }
 
     public function add(Request $request): RedirectResponse|JsonResponse
@@ -34,6 +35,7 @@ class CartController extends Controller
             'quantity'      => ['nullable', 'integer', 'min:1', 'max:20'],
             'product_ids'   => ['nullable', 'array', 'min:1'],
             'product_ids.*' => ['integer', 'exists:products,id'],
+            'is_pc_build'   => ['nullable', 'boolean'],
         ]);
 
         $ids = ! empty($validated['product_ids'])
@@ -49,7 +51,8 @@ class CartController extends Controller
         }
 
         $qty = (int) ($validated['quantity'] ?? 1);
-        CartItem::addProductsForUser(Auth::id(), $ids, $qty);
+        $isPcBuild = $request->boolean('is_pc_build');
+        CartItem::addProductsForUser(Auth::id(), $ids, $qty, $isPcBuild);
 
         if ($request->expectsJson()) {
             $count = Auth::user()->cartItems()->sum('quantity');

@@ -40,7 +40,7 @@
                             <th>Hardware Items</th>
                             <th>Total Settlement</th>
                             <th>Payment State</th>
-                            <th>Assembly Workflow</th>
+                            <th>Fulfillment Status</th>
                             <th>Logistics AWB</th>
                             <th style="text-align: right; padding-right: 24px;">Action</th>
                         </tr>

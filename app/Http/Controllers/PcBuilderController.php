@@ -85,7 +85,7 @@ class PcBuilderController extends Controller
             return redirect()->route('builder.index')->with('error', 'Please select at least one component to proceed.');
         }
 
-        CartItem::addProductsForUser(Auth::id(), $validIds);
+        CartItem::addProductsForUser(Auth::id(), $validIds, 1, true);
 
         return redirect()->route('cart.index')->with('success', 'Your custom build components have been added to your shopping cart.');
     }

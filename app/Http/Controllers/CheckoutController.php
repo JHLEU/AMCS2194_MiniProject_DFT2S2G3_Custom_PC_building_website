@@ -63,6 +63,7 @@ class CheckoutController extends Controller
         });
 
         $totalAmount = $items->sum('subtotal');
+        $requiresAssembly = $cartItems->contains(fn (CartItem $item) => (bool) $item->is_pc_build);
 
         $defaultCustomer = [
             'name'    => $user->name ?? $user->username ?? '',
@@ -72,9 +73,10 @@ class CheckoutController extends Controller
         ];
 
         return view('checkout.index', [
-            'items'           => $items,
-            'totalAmount'     => $totalAmount,
-            'defaultCustomer' => $defaultCustomer,
+            'items'            => $items,
+            'totalAmount'      => $totalAmount,
+            'requiresAssembly' => $requiresAssembly,
+            'defaultCustomer'  => $defaultCustomer,
             'paymentMethods'  => [
                 [
                     'id'          => Payment::METHOD_DUMMY_SANDBOX,
@@ -132,12 +134,16 @@ class CheckoutController extends Controller
             'items.*.quantity'   => ['nullable', 'integer', 'min:1'],
         ]);
 
+        $requiresAssembly = Auth::user()->cartItems()->where('is_pc_build', true)->exists()
+            || $request->boolean('requires_assembly');
+
         $customerData = [
-            'customer_id'      => Auth::id(),
-            'customer_name'    => $validated['customer_name'],
-            'customer_phone'   => $validated['customer_phone'],
-            'customer_email'   => $validated['customer_email'],
-            'shipping_address' => $validated['shipping_address'],
+            'customer_id'       => Auth::id(),
+            'customer_name'     => $validated['customer_name'],
+            'customer_phone'    => $validated['customer_phone'],
+            'customer_email'    => $validated['customer_email'],
+            'shipping_address'  => $validated['shipping_address'],
+            'requires_assembly' => $requiresAssembly,
         ];
 
         // Ensure supported dummy payment method (fallback if Stripe was selected)
@@ -162,7 +168,9 @@ class CheckoutController extends Controller
                 'transaction_id' => $order->payment?->transaction_id,
                 'tracking_url'   => route('orders.track', ['query' => $order->order_number]),
                 'receipt_url'    => route('checkout.success', $order->order_number),
-                'message'        => 'Payment confirmed! Order has been received and routed to technical assembly.',
+                'message'        => $order->requires_assembly
+                    ? 'Payment confirmed! Order has been received and routed to technical assembly.'
+                    : 'Payment confirmed! Order has been received and routed to component Testing & QC.',
             ]);
         }
 

@@ -47,6 +47,7 @@ class Order extends Model
         'order_number',
         'total_selling_amount',
         'total_cost_amount',
+        'requires_assembly',
         'order_status',
         'tracking_number',
         'carrier',
@@ -57,6 +58,7 @@ class Order extends Model
         return [
             'total_selling_amount' => 'decimal:2',
             'total_cost_amount'    => 'decimal:2',
+            'requires_assembly'    => 'boolean',
         ];
     }
 

@@ -39,16 +39,22 @@ class OrderTrackingController extends Controller
             }
         }
 
-        // Ordered timeline steps
+        // Ordered timeline steps (skip Bench Assembly for catalog component-only orders)
         $milestoneSteps = [
-            Order::STATUS_PENDING       => ['title' => 'Pending Payment', 'desc' => 'Order created and awaiting settlement.', 'icon' => '📝'],
-            Order::STATUS_PAID          => ['title' => 'Payment Confirmed', 'desc' => 'Transaction verified. Hardware parts allocated.', 'icon' => '💳'],
-            Order::STATUS_ASSEMBLING    => ['title' => 'Bench Assembly', 'desc' => 'Technician currently assembling chassis and cabling.', 'icon' => '🔧'],
-            Order::STATUS_TESTING       => ['title' => 'Testing & QC', 'desc' => 'BIOS tuning, thermal stress testing & benchmark run.', 'icon' => '⚡'],
-            Order::STATUS_READY_TO_SHIP => ['title' => 'Ready to Ship', 'desc' => 'QC passed. Staged for warehouse courier assignment.', 'icon' => '📦'],
-            Order::STATUS_SHIPPED       => ['title' => 'Dispatched', 'desc' => 'Packaged in shockproof carton and handed to courier.', 'icon' => '🚚'],
-            Order::STATUS_COMPLETED     => ['title' => 'Delivered', 'desc' => 'Handed over to customer / signed upon delivery.', 'icon' => '✔'],
+            Order::STATUS_PENDING => ['title' => 'Pending Payment', 'desc' => 'Order created and awaiting settlement.', 'icon' => '📝'],
+            Order::STATUS_PAID    => ['title' => 'Payment Confirmed', 'desc' => 'Transaction verified. Hardware parts allocated.', 'icon' => '💳'],
         ];
+
+        if (! $trackedOrder || $trackedOrder->requires_assembly) {
+            $milestoneSteps[Order::STATUS_ASSEMBLING] = ['title' => 'Bench Assembly', 'desc' => 'Technician currently assembling chassis and cabling.', 'icon' => '🔧'];
+            $milestoneSteps[Order::STATUS_TESTING] = ['title' => 'Testing & QC', 'desc' => 'BIOS tuning, thermal stress testing & benchmark run.', 'icon' => '⚡'];
+        } else {
+            $milestoneSteps[Order::STATUS_TESTING] = ['title' => 'Testing & QC', 'desc' => 'Component inspection & QC verification.', 'icon' => '⚡'];
+        }
+
+        $milestoneSteps[Order::STATUS_READY_TO_SHIP] = ['title' => 'Ready to Ship', 'desc' => 'QC passed. Staged for warehouse courier assignment.', 'icon' => '📦'];
+        $milestoneSteps[Order::STATUS_SHIPPED] = ['title' => 'Dispatched', 'desc' => 'Packaged in shockproof carton and handed to courier.', 'icon' => '🚚'];
+        $milestoneSteps[Order::STATUS_COMPLETED] = ['title' => 'Delivered', 'desc' => 'Handed over to customer / signed upon delivery.', 'icon' => '✔'];
 
         return view('orders.track', [
             'query'          => $query,
