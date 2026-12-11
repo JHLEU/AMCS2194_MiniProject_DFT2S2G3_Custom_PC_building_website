@@ -18,11 +18,46 @@ class OrderController extends Controller
     ) {}
 
     /**
-     * Determine which order statuses a given staff user is permitted to view/process.
+     * Determine which order statuses a given staff user can view (including read-only history).
      *
      * @return list<string>
      */
     private function visibleStatusesFor(User $user): array
+    {
+        if ($user->isAdmin()) {
+            return Order::STATUSES;
+        }
+
+        if ($user->isWarehouse()) {
+            return [
+                Order::STATUS_READY_TO_SHIP,
+                Order::STATUS_SHIPPED,
+                Order::STATUS_COMPLETED,
+                Order::STATUS_CANCELLED,
+            ];
+        }
+
+        if ($user->isTech()) {
+            return [
+                Order::STATUS_PAID,
+                Order::STATUS_ASSEMBLING,
+                Order::STATUS_TESTING,
+                Order::STATUS_READY_TO_SHIP,
+                Order::STATUS_SHIPPED,
+                Order::STATUS_COMPLETED,
+                Order::STATUS_CANCELLED,
+            ];
+        }
+
+        return [];
+    }
+
+    /**
+     * Determine which order statuses a given staff user can actively modify.
+     *
+     * @return list<string>
+     */
+    private function actionableStatusesFor(User $user): array
     {
         if ($user->isAdmin()) {
             return Order::STATUSES;
@@ -50,6 +85,7 @@ class OrderController extends Controller
     {
         $user = Auth::user();
         $visibleStatuses = $this->visibleStatusesFor($user);
+        $actionableStatuses = $this->actionableStatusesFor($user);
 
         $status = $request->query('status');
         if ($status && ! in_array($status, $visibleStatuses, true)) {
@@ -57,10 +93,16 @@ class OrderController extends Controller
         }
         $search = $request->query('search');
 
-        $orders = Order::whereIn('order_status', $visibleStatuses)
+        $query = Order::whereIn('order_status', $visibleStatuses)
             ->filter($status, $search)
-            ->with(['items.product', 'payment'])
-            ->latest()
+            ->with(['items.product', 'payment']);
+
+        if (! $user->isAdmin() && ! empty($actionableStatuses)) {
+            $placeholders = implode(',', array_fill(0, count($actionableStatuses), '?'));
+            $query->orderByRaw("CASE WHEN order_status IN ({$placeholders}) THEN 0 ELSE 1 END", $actionableStatuses);
+        }
+
+        $orders = $query->latest()
             ->paginate(15)
             ->withQueryString();
 
@@ -80,11 +122,12 @@ class OrderController extends Controller
         }
 
         return view('erp.orders.index', [
-            'orders'          => $orders,
-            'metrics'         => $metrics,
-            'visibleStatuses' => $visibleStatuses,
-            'status'          => $status,
-            'search'          => $search,
+            'orders'             => $orders,
+            'metrics'            => $metrics,
+            'visibleStatuses'    => $visibleStatuses,
+            'actionableStatuses' => $actionableStatuses,
+            'status'             => $status,
+            'search'             => $search,
         ]);
     }
 
@@ -98,8 +141,12 @@ class OrderController extends Controller
 
         $order->load(['items.product', 'payment', 'serialNumbers.product', 'customer']);
 
+        $canModify = in_array($order->order_status, $this->actionableStatusesFor($user), true)
+            && ! in_array($order->order_status, [Order::STATUS_COMPLETED, Order::STATUS_CANCELLED], true);
+
         return view('erp.orders.show', [
-            'order' => $order,
+            'order'     => $order,
+            'canModify' => $canModify,
         ]);
     }
 
@@ -201,7 +248,7 @@ class OrderController extends Controller
                 $validated['carrier']
             );
 
-            return redirect()->route('erp.orders.index')
+            return redirect()->route('erp.orders.show', $order)
                 ->with('success', 'Shipment assigned and order dispatched!');
         }
 

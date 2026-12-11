@@ -12,6 +12,7 @@ use App\Models\SupplierHardwareMapping;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -47,21 +48,69 @@ class RestockController extends Controller
         ));
     }
 
+    /**
+     * Build ordered categories and normalized catalog product payloads for cascading PO item selection.
+     *
+     * @param  \Illuminate\Support\Collection<int, \App\Models\Product>  $allProducts
+     * @return array{categories: list<string>, catalogProducts: list<array<string, mixed>>}
+     */
+    private function buildCatalogPayload(Collection $allProducts): array
+    {
+        $presentCategories = $allProducts->pluck('category')
+            ->filter(fn ($c) => trim((string) $c) !== '')
+            ->unique()
+            ->values();
+
+        $orderedCategories = collect(Product::CATEGORIES)
+            ->filter(fn (string $cat) => $presentCategories->contains($cat))
+            ->values();
+
+        $extraCategories = $presentCategories
+            ->reject(fn (string $cat) => in_array($cat, Product::CATEGORIES, true))
+            ->sort()
+            ->values();
+
+        $categories = $orderedCategories->concat($extraCategories)->values()->all();
+
+        $catalogProducts = $allProducts->map(function (Product $p) {
+            $brand = trim((string) ($p->brand ?? ''));
+
+            return [
+                'id'         => (int) $p->id,
+                'name'       => $p->name,
+                'category'   => $p->category,
+                'brand'      => $brand !== '' ? $brand : 'Generic',
+                'cost_price' => (float) $p->cost_price,
+            ];
+        })->values()->all();
+
+        return [
+            'categories'      => $categories,
+            'catalogProducts' => $catalogProducts,
+        ];
+    }
+
     public function create(Request $request): View
     {
         $suppliers = Supplier::withCount('hardwareMappings as mapped_products_count')
             ->orderBy('company_name')
             ->get();
-        $allProducts = Product::orderBy('category')->orderBy('name')->get();
+        $allProducts = Product::orderBy('category')->orderBy('brand')->orderBy('name')->get();
         $preselectedSupplier = (int) $request->query('supplier_id', 0);
         $preselectedProduct = (int) $request->query('product_id', 0);
+        $preselectedProductModel = $preselectedProduct > 0
+            ? $allProducts->firstWhere('id', $preselectedProduct)
+            : null;
 
-        return view('erp.restock.create', compact(
-            'suppliers',
-            'allProducts',
-            'preselectedSupplier',
-            'preselectedProduct'
-        ));
+        $payload = $this->buildCatalogPayload($allProducts);
+
+        return view('erp.restock.create', array_merge($payload, [
+            'suppliers'               => $suppliers,
+            'allProducts'             => $allProducts,
+            'preselectedSupplier'     => $preselectedSupplier,
+            'preselectedProduct'      => $preselectedProduct,
+            'preselectedProductModel' => $preselectedProductModel,
+        ]));
     }
 
     public function supplierProducts(Request $request): JsonResponse
@@ -74,14 +123,19 @@ class RestockController extends Controller
         $mapped = SupplierHardwareMapping::with('product')
             ->where('supplier_id', $supplierId)
             ->get()
-            ->map(fn (SupplierHardwareMapping $m) => [
-                'product_id'        => $m->product_id,
-                'product_name'      => $m->product->name ?? '',
-                'product_category'  => $m->product->category ?? '',
-                'supplier_sku'      => $m->supplier_sku,
-                'agreed_unit_price' => (float) $m->agreed_unit_price,
-                'lead_time_days'    => (int) $m->lead_time_days,
-            ])
+            ->map(function (SupplierHardwareMapping $m) {
+                $brand = trim((string) ($m->product->brand ?? ''));
+
+                return [
+                    'product_id'        => $m->product_id,
+                    'product_name'      => $m->product->name ?? '',
+                    'product_category'  => $m->product->category ?? '',
+                    'product_brand'     => $brand !== '' ? $brand : 'Generic',
+                    'supplier_sku'      => $m->supplier_sku,
+                    'agreed_unit_price' => (float) $m->agreed_unit_price,
+                    'lead_time_days'    => (int) $m->lead_time_days,
+                ];
+            })
             ->values();
 
         return response()->json([
@@ -166,13 +220,14 @@ class RestockController extends Controller
         $suppliers = Supplier::withCount('hardwareMappings as mapped_products_count')
             ->orderBy('company_name')
             ->get();
-        $allProducts = Product::orderBy('category')->orderBy('name')->get();
+        $allProducts = Product::orderBy('category')->orderBy('brand')->orderBy('name')->get();
+        $payload = $this->buildCatalogPayload($allProducts);
 
-        return view('erp.restock.edit', [
+        return view('erp.restock.edit', array_merge($payload, [
             'order'       => $restockOrder,
             'suppliers'   => $suppliers,
             'allProducts' => $allProducts,
-        ]);
+        ]));
     }
 
     public function update(Request $request, RestockOrder $restockOrder): RedirectResponse

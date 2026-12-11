@@ -177,8 +177,23 @@ class InventorySupplyTest extends TestCase
         $product = Product::firstOrFail();
         $initialSnCount = SerialNumber::where('product_id', $product->id)->count();
 
-        // 1. Warehouse creates PO
+        // 1. Warehouse creates PO (verify Category -> Brand -> Component cascading selectors)
         $this->actingAs($this->warehouseStaff);
+        $this->get(route('erp.restock.create'))
+            ->assertOk()
+            ->assertSee('item-category-select')
+            ->assertSee('item-brand-select')
+            ->assertSee('product-select')
+            ->assertSee('restock-catalog-json')
+            ->assertSee($product->category)
+            ->assertSee($product->brand);
+
+        $this->get(route('erp.restock.create', ['product_id' => $product->id]))
+            ->assertOk()
+            ->assertSee('value="' . $product->category . '" selected', false)
+            ->assertSee('value="' . $product->brand . '" selected', false)
+            ->assertSee('value="' . $product->id . '"', false);
+
         $storeResponse = $this->post(route('erp.restock.store'), [
             'supplier_id'   => $supplier->id,
             'order_date'    => '2026-11-06',
@@ -198,8 +213,14 @@ class InventorySupplyTest extends TestCase
         $this->assertSame('Pending', $order->status);
         $this->assertEquals(930.00, (float) $order->total_amount);
 
-        // Warehouse can edit a Pending PO
-        $this->get(route('erp.restock.edit', $order))->assertOk();
+        // Warehouse can edit a Pending PO (renders pre-selected category, brand, and component)
+        $this->get(route('erp.restock.edit', $order))
+            ->assertOk()
+            ->assertSee('item-category-select')
+            ->assertSee('item-brand-select')
+            ->assertSee('value="' . $product->category . '" selected', false)
+            ->assertSee('value="' . $product->brand . '" selected', false)
+            ->assertSee('value="' . $product->id . '"', false);
         $this->put(route('erp.restock.update', $order), [
             'supplier_id'   => $supplier->id,
             'order_date'    => '2026-11-06',

@@ -170,100 +170,100 @@
             <h3 class="card-title" style="margin-bottom: 14px;">Order Progression Actions</h3>
 
             <div style="display: flex; flex-direction: column; gap: 10px;">
-                @if($order->order_status === \App\Models\Order::STATUS_PENDING)
-                    <form action="{{ route('erp.orders.status', $order) }}" method="POST">
-                        @csrf
-                        <input type="hidden" name="order_status" value="{{ \App\Models\Order::STATUS_PAID }}">
-                        <button type="submit" class="btn btn-primary" style="width: 100%; justify-content: center;">
-                            Confirm Payment & Allocate Serials
-                        </button>
-                    </form>
-                @endif
+                @if($canModify)
+                    @if($order->order_status === \App\Models\Order::STATUS_PENDING && Auth::user()->isAdmin())
+                        <form action="{{ route('erp.orders.status', $order) }}" method="POST">
+                            @csrf
+                            <input type="hidden" name="order_status" value="{{ \App\Models\Order::STATUS_PAID }}">
+                            <button type="submit" class="btn btn-primary" style="width: 100%; justify-content: center;">
+                                Confirm Payment & Allocate Serials
+                            </button>
+                        </form>
+                    @endif
 
-                @if($order->order_status === \App\Models\Order::STATUS_PAID)
-                    <form action="{{ route('erp.orders.status', $order) }}" method="POST">
-                        @csrf
-                        <input type="hidden" name="order_status" value="{{ \App\Models\Order::STATUS_ASSEMBLING }}">
-                        <button type="submit" class="btn btn-primary" style="width: 100%; justify-content: center; background: #fbbf24; color: #000;">
-                            Start Bench Assembly & Cable Routing &rarr;
-                        </button>
-                    </form>
-                @endif
+                    @if($order->order_status === \App\Models\Order::STATUS_PAID && (Auth::user()->isAdmin() || Auth::user()->isTech()))
+                        <form action="{{ route('erp.orders.status', $order) }}" method="POST">
+                            @csrf
+                            <input type="hidden" name="order_status" value="{{ \App\Models\Order::STATUS_ASSEMBLING }}">
+                            <button type="submit" class="btn btn-primary" style="width: 100%; justify-content: center; background: #fbbf24; color: #000;">
+                                Start Bench Assembly & Cable Routing &rarr;
+                            </button>
+                        </form>
+                    @endif
 
-                @if($order->order_status === \App\Models\Order::STATUS_ASSEMBLING)
-                    <form action="{{ route('erp.orders.status', $order) }}" method="POST">
-                        @csrf
-                        <input type="hidden" name="order_status" value="{{ \App\Models\Order::STATUS_TESTING }}">
-                        <button type="submit" class="btn btn-primary" style="width: 100%; justify-content: center; background: #c084fc; color: #000;">
-                            Move to QC, Thermal & BIOS Testing &rarr;
-                        </button>
-                    </form>
-                @endif
+                    @if($order->order_status === \App\Models\Order::STATUS_ASSEMBLING && (Auth::user()->isAdmin() || Auth::user()->isTech()))
+                        <form action="{{ route('erp.orders.status', $order) }}" method="POST">
+                            @csrf
+                            <input type="hidden" name="order_status" value="{{ \App\Models\Order::STATUS_TESTING }}">
+                            <button type="submit" class="btn btn-primary" style="width: 100%; justify-content: center; background: #c084fc; color: #000;">
+                                Move to QC, Thermal & BIOS Testing &rarr;
+                            </button>
+                        </form>
+                    @endif
 
-                @if($order->order_status === \App\Models\Order::STATUS_TESTING && (Auth::user()->isAdmin() || Auth::user()->isTech()))
-                    <form action="{{ route('erp.orders.status', $order) }}" method="POST">
-                        @csrf
-                        <input type="hidden" name="order_status" value="{{ \App\Models\Order::STATUS_READY_TO_SHIP }}">
-                        <button type="submit" class="btn btn-primary" style="width: 100%; justify-content: center;">
-                            Complete QC &mdash; Mark Ready to Ship &rarr;
-                        </button>
-                    </form>
-                    <form action="{{ route('erp.orders.status', $order) }}" method="POST">
-                        @csrf
-                        <input type="hidden" name="order_status" value="{{ \App\Models\Order::STATUS_ASSEMBLING }}">
-                        <button type="submit" class="btn btn-outline" style="width: 100%; justify-content: center;">
-                            &larr; Revert to Bench Assembly
-                        </button>
-                    </form>
-                @endif
+                    @if($order->order_status === \App\Models\Order::STATUS_TESTING && (Auth::user()->isAdmin() || Auth::user()->isTech()))
+                        <form action="{{ route('erp.orders.status', $order) }}" method="POST">
+                            @csrf
+                            <input type="hidden" name="order_status" value="{{ \App\Models\Order::STATUS_READY_TO_SHIP }}">
+                            <button type="submit" class="btn btn-primary" style="width: 100%; justify-content: center;">
+                                Complete QC &mdash; Mark Ready to Ship &rarr;
+                            </button>
+                        </form>
+                        <form action="{{ route('erp.orders.status', $order) }}" method="POST">
+                            @csrf
+                            <input type="hidden" name="order_status" value="{{ \App\Models\Order::STATUS_ASSEMBLING }}">
+                            <button type="submit" class="btn btn-outline" style="width: 100%; justify-content: center;">
+                                &larr; Revert to Bench Assembly
+                            </button>
+                        </form>
+                    @endif
 
-                @if($order->order_status === \App\Models\Order::STATUS_READY_TO_SHIP && (Auth::user()->isAdmin() || Auth::user()->isWarehouse()))
-                    <form action="{{ route('erp.orders.status', $order) }}" method="POST" style="display: flex; flex-direction: column; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--border-color);">
-                        @csrf
-                        <input type="hidden" name="order_status" value="{{ \App\Models\Order::STATUS_SHIPPED }}">
-                        <div class="form-group" style="margin-bottom: 0;">
-                            <label for="assign_carrier" class="form-label">Courier Carrier *</label>
-                            <input type="text" name="carrier" id="assign_carrier" class="form-input"
-                                   value="{{ old('carrier', $order->carrier ?? 'J&T Express Cargo') }}" required>
-                        </div>
-                        <div class="form-group" style="margin-bottom: 0;">
-                            <label for="assign_tracking_number" class="form-label">Tracking Consignment No. *</label>
-                            <input type="text" name="tracking_number" id="assign_tracking_number" class="form-input"
-                                   value="{{ old('tracking_number', $order->tracking_number ?? '') }}" placeholder="e.g., JT-MY2612110001" required>
-                        </div>
-                        <button type="submit" class="btn btn-primary" style="width: 100%; justify-content: center;">
-                            Assign Shipment &amp; Dispatch &rarr;
-                        </button>
-                    </form>
+                    @if($order->order_status === \App\Models\Order::STATUS_READY_TO_SHIP && (Auth::user()->isAdmin() || Auth::user()->isWarehouse()))
+                        <form action="{{ route('erp.orders.status', $order) }}" method="POST" style="display: flex; flex-direction: column; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--border-color);">
+                            @csrf
+                            <input type="hidden" name="order_status" value="{{ \App\Models\Order::STATUS_SHIPPED }}">
+                            <div class="form-group" style="margin-bottom: 0;">
+                                <label for="assign_carrier" class="form-label">Courier Carrier *</label>
+                                <input type="text" name="carrier" id="assign_carrier" class="form-input"
+                                       value="{{ old('carrier', $order->carrier ?? 'J&T Express Cargo') }}" required>
+                            </div>
+                            <div class="form-group" style="margin-bottom: 0;">
+                                <label for="assign_tracking_number" class="form-label">Tracking Consignment No. *</label>
+                                <input type="text" name="tracking_number" id="assign_tracking_number" class="form-input"
+                                       value="{{ old('tracking_number', $order->tracking_number ?? '') }}" placeholder="e.g., JT-MY2612110001" required>
+                            </div>
+                            <button type="submit" class="btn btn-primary" style="width: 100%; justify-content: center;">
+                                Assign Shipment &amp; Dispatch &rarr;
+                            </button>
+                        </form>
 
-                    <form action="{{ route('erp.orders.status', $order) }}" method="POST">
-                        @csrf
-                        <input type="hidden" name="order_status" value="{{ \App\Models\Order::STATUS_TESTING }}">
-                        <button type="submit" class="btn btn-outline" style="width: 100%; justify-content: center;">
-                            &larr; Revert to Testing &amp; QC
-                        </button>
-                    </form>
+                        <form action="{{ route('erp.orders.status', $order) }}" method="POST">
+                            @csrf
+                            <input type="hidden" name="order_status" value="{{ \App\Models\Order::STATUS_TESTING }}">
+                            <button type="submit" class="btn btn-outline" style="width: 100%; justify-content: center;">
+                                &larr; Revert to Testing &amp; QC
+                            </button>
+                        </form>
 
-                    <form action="{{ route('erp.orders.status', $order) }}" method="POST">
-                        @csrf
-                        <input type="hidden" name="order_status" value="{{ \App\Models\Order::STATUS_ASSEMBLING }}">
-                        <button type="submit" class="btn btn-outline" style="width: 100%; justify-content: center;">
-                            &larr; Revert to Bench Assembly
-                        </button>
-                    </form>
-                @endif
+                        <form action="{{ route('erp.orders.status', $order) }}" method="POST">
+                            @csrf
+                            <input type="hidden" name="order_status" value="{{ \App\Models\Order::STATUS_ASSEMBLING }}">
+                            <button type="submit" class="btn btn-outline" style="width: 100%; justify-content: center;">
+                                &larr; Revert to Bench Assembly
+                            </button>
+                        </form>
+                    @endif
 
-                @if($order->order_status === \App\Models\Order::STATUS_SHIPPED && Auth::user()->isAdmin())
-                    <form action="{{ route('erp.orders.status', $order) }}" method="POST">
-                        @csrf
-                        <input type="hidden" name="order_status" value="{{ \App\Models\Order::STATUS_COMPLETED }}">
-                        <button type="submit" class="btn btn-primary" style="width: 100%; justify-content: center; background: #34d399; color: #000;">
-                            Mark Delivered & Sold &rarr;
-                        </button>
-                    </form>
-                @endif
+                    @if($order->order_status === \App\Models\Order::STATUS_SHIPPED && Auth::user()->isAdmin())
+                        <form action="{{ route('erp.orders.status', $order) }}" method="POST">
+                            @csrf
+                            <input type="hidden" name="order_status" value="{{ \App\Models\Order::STATUS_COMPLETED }}">
+                            <button type="submit" class="btn btn-primary" style="width: 100%; justify-content: center; background: #34d399; color: #000;">
+                                Mark Delivered & Sold &rarr;
+                            </button>
+                        </form>
+                    @endif
 
-                @if(!in_array($order->order_status, [\App\Models\Order::STATUS_COMPLETED, \App\Models\Order::STATUS_CANCELLED], true))
                     <form action="{{ route('erp.orders.status', $order) }}" method="POST" onsubmit="return confirm('Cancel order? Any reserved serial numbers will be released back to warehouse stock.');">
                         @csrf
                         <input type="hidden" name="order_status" value="{{ \App\Models\Order::STATUS_CANCELLED }}">
@@ -271,6 +271,16 @@
                             Cancel Order & Release Stock
                         </button>
                     </form>
+                @else
+                    <div class="alert alert-info" style="margin-bottom: 0; font-size: 0.85rem;">
+                        <strong>Read-Only History:</strong> Order is currently <strong>{{ $order->order_status }}</strong>.
+                        @if($order->carrier || $order->tracking_number)
+                            <div style="margin-top: 6px;">
+                                Carrier: <strong>{{ $order->carrier ?? '—' }}</strong> &bull;
+                                Tracking: <span class="font-mono">{{ $order->tracking_number ?? '—' }}</span>
+                            </div>
+                        @endif
+                    </div>
                 @endif
             </div>
         </div>

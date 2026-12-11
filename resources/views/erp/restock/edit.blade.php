@@ -4,17 +4,10 @@
 @section('page-title', 'Edit Restock Purchase Order')
 
 @section('content')
-<!-- Hidden template select for dynamically added rows -->
-<select id="global-products-template" style="display: none;">
-    <option value="">-- Choose Hardware Product --</option>
-    @foreach($allProducts as $p)
-        <option value="{{ $p->id }}" data-price="{{ $p->cost_price }}">
-            {{ $p->name }} ({{ $p->category }}) - Catalog: RM {{ number_format((float) $p->cost_price, 2) }}
-        </option>
-    @endforeach
-</select>
+<script type="application/json" id="restock-categories-json">@json($categories)</script>
+<script type="application/json" id="restock-catalog-json">@json($catalogProducts)</script>
 
-<div class="card" style="max-width: 980px; margin: 0 auto;">
+<div class="card" style="max-width: 1140px; margin: 0 auto;">
     <div class="card-header">
         <span class="card-title" style="margin: 0;">Edit Pending Purchase Order: <span class="font-mono" style="color: var(--accent);">{{ $order->order_code }}</span></span>
         <a href="{{ route('erp.restock.show', $order) }}" class="btn btn-outline btn-sm">&larr; Back to Order</a>
@@ -26,7 +19,7 @@
         </div>
     @endif
 
-    <form action="{{ route('erp.restock.update', $order) }}" method="POST" id="restock-order-form" style="margin-top: 20px;" data-supplier-products-url="{{ route('erp.restock.supplier-products') }}" data-preselected-product="0">
+    <form action="{{ route('erp.restock.update', $order) }}" method="POST" id="restock-order-form" style="margin-top: 20px;" data-supplier-products-url="{{ route('erp.restock.supplier-products') }}" data-preselected-product="0" data-mode="edit">
         @csrf
         @method('PUT')
         <div class="form-grid">
@@ -69,36 +62,66 @@
                 <table class="table">
                     <thead>
                         <tr>
-                            <th>Hardware Product</th>
-                            <th style="width: 130px;">Quantity</th>
-                            <th style="width: 170px;">Unit Cost (RM)</th>
-                            <th style="width: 170px;">Line Subtotal</th>
-                            <th style="width: 50px;"></th>
+                            <th style="width: 160px;">Category</th>
+                            <th style="width: 160px;">Brand</th>
+                            <th style="min-width: 240px;">Hardware Component</th>
+                            <th style="width: 110px;">Quantity</th>
+                            <th style="width: 145px;">Unit Cost (RM)</th>
+                            <th style="width: 145px;">Line Subtotal</th>
+                            <th style="width: 48px;"></th>
                         </tr>
                     </thead>
                     <tbody id="restock-items-table-body">
+                        @php $catalogCollection = collect($catalogProducts); @endphp
                         @foreach($order->items as $idx => $item)
+                            @php
+                                $itemCategory = $item->product?->category ?? '';
+                                $rawBrand = trim((string) ($item->product?->brand ?? ''));
+                                $itemBrand = $rawBrand !== '' ? $rawBrand : 'Generic';
+                                $rowBrands = $itemCategory !== ''
+                                    ? $catalogCollection->where('category', $itemCategory)->pluck('brand')->unique()->sort()->values()
+                                    : collect();
+                                $rowComponents = ($itemCategory !== '' && $itemBrand !== '')
+                                    ? $catalogCollection->where('category', $itemCategory)->where('brand', $itemBrand)->values()
+                                    : collect();
+                            @endphp
                             <tr>
-                                <td>
-                                    <select name="items[{{ $idx }}][product_id]" class="form-input product-select" required>
-                                        <option value="">-- Choose Hardware Product --</option>
-                                        @foreach($allProducts as $p)
-                                            <option value="{{ $p->id }}" data-price="{{ $p->cost_price }}" {{ (int) $item->product_id === (int) $p->id ? 'selected' : '' }}>
-                                                {{ $p->name }} ({{ $p->category }}) - Catalog: RM {{ number_format((float) $p->cost_price, 2) }}
+                                <td style="width: 160px;">
+                                    <select class="form-input item-category-select" aria-label="Category">
+                                        <option value="">-- Category --</option>
+                                        @foreach($categories as $cat)
+                                            <option value="{{ $cat }}" {{ $itemCategory === $cat ? 'selected' : '' }}>{{ $cat }}</option>
+                                        @endforeach
+                                    </select>
+                                </td>
+                                <td style="width: 160px;">
+                                    <select class="form-input item-brand-select" aria-label="Brand" {{ $itemCategory === '' ? 'disabled' : '' }}>
+                                        <option value="">-- Brand --</option>
+                                        @foreach($rowBrands as $brandOption)
+                                            <option value="{{ $brandOption }}" {{ $itemBrand === $brandOption ? 'selected' : '' }}>{{ $brandOption }}</option>
+                                        @endforeach
+                                    </select>
+                                </td>
+                                <td style="min-width: 240px;">
+                                    <select name="items[{{ $idx }}][product_id]" class="form-input product-select" aria-label="Hardware Component" required {{ ($itemCategory === '' || $itemBrand === '') ? 'disabled' : '' }}>
+                                        <option value="">-- Choose Component --</option>
+                                        @foreach($rowComponents as $comp)
+                                            <option value="{{ $comp['id'] }}" data-price="{{ $comp['cost_price'] }}" {{ (int) $item->product_id === (int) $comp['id'] ? 'selected' : '' }}>
+                                                {{ $comp['name'] }} - Catalog: RM {{ number_format((float) $comp['cost_price'], 2) }}
                                             </option>
                                         @endforeach
                                     </select>
                                 </td>
-                                <td style="width: 130px;">
+                                <td style="width: 110px;">
                                     <input type="number" name="items[{{ $idx }}][quantity]" class="form-input item-qty" min="1" value="{{ (int) $item->quantity }}" required>
                                 </td>
-                                <td style="width: 170px;">
+                                <td style="width: 145px;">
                                     <input type="number" step="0.01" name="items[{{ $idx }}][unit_cost]" class="form-input item-cost" min="0" value="{{ number_format((float) $item->unit_cost, 2, '.', '') }}" required>
                                 </td>
-                                <td style="width: 170px;">
+                                <td style="width: 145px;">
                                     <input type="number" step="0.01" class="form-input item-subtotal-input" value="{{ number_format((float) $item->subtotal, 2, '.', '') }}" readonly style="opacity: 0.85; font-weight: 600;">
                                 </td>
-                                <td style="width: 50px; text-align: center;">
+                                <td style="width: 48px; text-align: center;">
                                     <button type="button" class="btn btn-outline btn-sm remove-row-btn" style="color: var(--danger);" title="Remove Line">&times;</button>
                                 </td>
                             </tr>
@@ -106,7 +129,7 @@
                     </tbody>
                     <tfoot>
                         <tr style="background: rgba(15, 23, 42, 0.6); font-weight: 700;">
-                            <td colspan="3" class="text-right" style="padding: 14px;">Grand Total Purchase Cost:</td>
+                            <td colspan="5" class="text-right" style="padding: 14px;">Grand Total Purchase Cost:</td>
                             <td class="font-mono" style="font-size: 1.1rem; color: var(--accent); padding: 14px;">
                                 RM <span id="restock-grand-total">{{ number_format((float) $order->total_amount, 2) }}</span>
                             </td>

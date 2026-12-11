@@ -43,6 +43,18 @@
                 <div class="stat-val" style="color: var(--primary);">{{ number_format($metrics['ready_to_ship']) }}</div>
             </div>
         </div>
+        <div class="stat-card">
+            <div>
+                <div class="stat-label">Dispatched / Shipped</div>
+                <div class="stat-val" style="color: var(--success);">{{ number_format($metrics['shipped']) }}</div>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div>
+                <div class="stat-label">Completed Orders</div>
+                <div class="stat-val">{{ number_format($metrics['completed']) }}</div>
+            </div>
+        </div>
     @elseif(Auth::user()->isTech())
         <div class="stat-card">
             <div>
@@ -60,6 +72,12 @@
             <div>
                 <div class="stat-label">In Testing / QC</div>
                 <div class="stat-val" style="color: var(--info);">{{ number_format($metrics['testing']) }}</div>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div>
+                <div class="stat-label">Completed / Handed Off</div>
+                <div class="stat-val" style="color: var(--success);">{{ number_format($metrics['ready_to_ship'] + $metrics['shipped'] + $metrics['completed']) }}</div>
             </div>
         </div>
     @else
@@ -200,8 +218,16 @@
                             {{ $order->tracking_number ?? '—' }}
                         </td>
                         <td style="text-align: right;">
+                            @php
+                                $isActionable = in_array($order->order_status, $actionableStatuses, true)
+                                    && ! in_array($order->order_status, [\App\Models\Order::STATUS_COMPLETED, \App\Models\Order::STATUS_CANCELLED], true);
+                            @endphp
                             <a href="{{ route('erp.orders.show', $order) }}" class="btn btn-outline btn-sm">
-                                {{ Auth::user()->isWarehouse() ? 'Assign Shipment' : 'View & Process' }} &rarr;
+                                @if($isActionable)
+                                    {{ Auth::user()->isWarehouse() ? 'Assign Shipment' : 'View & Process' }} &rarr;
+                                @else
+                                    View History &rarr;
+                                @endif
                             </a>
                         </td>
                     </tr>

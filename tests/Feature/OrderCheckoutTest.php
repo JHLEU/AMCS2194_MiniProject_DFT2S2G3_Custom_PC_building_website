@@ -178,27 +178,33 @@ class OrderCheckoutTest extends TestCase
             'order_status' => Order::STATUS_SHIPPED,
         ])->assertStatus(403);
 
-        // Tech completes QC -> Ready to Ship (handed off to Warehouse, redirects to index)
+        // Tech completes QC -> Ready to Ship (handed off to Warehouse; stays visible as read-only history)
         $this->post(route('erp.orders.status', $order), [
             'order_status' => Order::STATUS_READY_TO_SHIP,
-        ])->assertRedirect(route('erp.orders.index'));
+        ])->assertRedirect(route('erp.orders.show', $order));
         $this->assertSame(Order::STATUS_READY_TO_SHIP, $order->fresh()->order_status);
 
-        // 2. Warehouse assigns shipment: Ready to Ship -> Shipped
+        // 2. Warehouse assigns shipment: Ready to Ship -> Shipped (stays visible as read-only history)
         $this->actingAs($this->warehouseStaff);
         $this->post(route('erp.orders.status', $order), [
             'order_status'    => Order::STATUS_SHIPPED,
             'carrier'         => 'DHL Express MY',
             'tracking_number' => 'DHL-99887766MY',
-        ])->assertRedirect(route('erp.orders.index'));
+        ])->assertRedirect(route('erp.orders.show', $order));
 
         $refreshed = $order->fresh();
         $this->assertSame(Order::STATUS_SHIPPED, $refreshed->order_status);
         $this->assertSame('DHL Express MY', $refreshed->carrier);
         $this->assertSame('DHL-99887766MY', $refreshed->tracking_number);
 
-        // Warehouse can no longer view Shipped order (403)
-        $this->get(route('erp.orders.show', $order))->assertStatus(403);
+        // Warehouse can still view Shipped order as read-only history, but cannot mutate or cancel it (403)
+        $this->get(route('erp.orders.show', $order))
+            ->assertOk()
+            ->assertSee('Read-Only History')
+            ->assertDontSee('Cancel Order &amp; Release Stock', false);
+        $this->post(route('erp.orders.status', $order), [
+            'order_status' => Order::STATUS_CANCELLED,
+        ])->assertStatus(403);
 
         // 3. Non-owning customer cannot confirm receipt (403)
         $otherCustomer = User::factory()->create(['role_id' => $this->customer->role_id]);
@@ -299,21 +305,34 @@ class OrderCheckoutTest extends TestCase
             ->assertSee('Orders Queue')
             ->assertSee('Total Valid Revenue');
 
-        // Tech sees Assembling order without financial columns, and cannot view Completed order
+        // Tech sees Assembling + past Completed order as read-only history without financial columns
         $this->actingAs($this->techStaff)->get(route('erp.orders.index'))
             ->assertOk()
             ->assertSee($assemblingOrder->order_number)
+            ->assertSee($completedOrder->order_number)
             ->assertDontSee('Total Valid Revenue');
         $this->actingAs($this->techStaff)->get(route('erp.orders.show', $assemblingOrder))
             ->assertOk()
             ->assertDontSee('Financials &amp; Margin Breakdown', false);
-        $this->actingAs($this->techStaff)->get(route('erp.orders.show', $completedOrder))->assertStatus(403);
+        $this->actingAs($this->techStaff)->get(route('erp.orders.show', $completedOrder))
+            ->assertOk()
+            ->assertSee('Read-Only History')
+            ->assertDontSee('Financials &amp; Margin Breakdown', false)
+            ->assertDontSee('Cancel Order &amp; Release Stock', false);
+        $this->actingAs($this->techStaff)->post(route('erp.orders.status', $completedOrder), [
+            'order_status' => Order::STATUS_CANCELLED,
+        ])->assertStatus(403);
 
-        // Warehouse sees only Ready to Ship orders without financial columns
+        // Warehouse sees Ready to Ship + past Shipped/Completed orders without financials, and cannot view Assembling orders
         $this->actingAs($this->warehouseStaff)->get(route('erp.orders.index'))
             ->assertOk()
+            ->assertSee($completedOrder->order_number)
             ->assertDontSee($assemblingOrder->order_number)
             ->assertDontSee('Total Valid Revenue');
+        $this->actingAs($this->warehouseStaff)->get(route('erp.orders.show', $completedOrder))
+            ->assertOk()
+            ->assertSee('Read-Only History')
+            ->assertDontSee('Financials &amp; Margin Breakdown', false);
         $this->actingAs($this->warehouseStaff)->get(route('erp.orders.show', $assemblingOrder))->assertStatus(403);
     }
 
@@ -338,7 +357,7 @@ class OrderCheckoutTest extends TestCase
             'tracking_number' => 'NINJA-887766MY',
         ]);
 
-        $response->assertRedirect(route('erp.orders.index'));
+        $response->assertRedirect(route('erp.orders.show', $order));
 
         $updated = $order->fresh();
         $this->assertSame(Order::STATUS_SHIPPED, $updated->order_status);
