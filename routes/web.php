@@ -4,12 +4,14 @@ use App\Http\Controllers\Api\CompatibilityController as ApiCompatibilityControll
 use App\Http\Controllers\Api\LiveChatController as ApiLiveChatController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\CalculatorController;
+use App\Http\Controllers\CartController;
+use App\Http\Controllers\CatalogController;
 use App\Http\Controllers\CheckoutController;
 use App\Http\Controllers\ContactController;
 use App\Http\Controllers\Customer\SupportTicketController as CustomerSupportTicketController;
 use App\Http\Controllers\Customer\WarrantyController as CustomerWarrantyController;
-use App\Http\Controllers\Erp\CompatibilityController as ErpCompatibilityController;
 use App\Http\Controllers\Erp\DashboardController as ErpDashboardController;
+use App\Http\Controllers\Erp\ErpAuthController;
 use App\Http\Controllers\Erp\FinanceController as ErpFinanceController;
 use App\Http\Controllers\Erp\InventoryController;
 use App\Http\Controllers\Erp\LiveChatController as ErpLiveChatController;
@@ -19,6 +21,7 @@ use App\Http\Controllers\Erp\RestockController;
 use App\Http\Controllers\Erp\SupplierController;
 use App\Http\Controllers\Erp\SupportTicketController as ErpSupportTicketController;
 use App\Http\Controllers\Erp\TechScheduleController as ErpTechScheduleController;
+use App\Http\Controllers\Erp\UserController as ErpUserController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\OrderTrackingController;
 use App\Http\Controllers\PcBuilderController;
@@ -32,20 +35,34 @@ use Illuminate\Support\Facades\Route;
 
 // Public Storefront (Module 7: frontend-storefront)
 Route::get('/', [HomeController::class, 'index'])->name('home');
+Route::get('/catalog', [CatalogController::class, 'index'])->name('catalog.index');
+Route::get('/catalog/{product}', [CatalogController::class, 'show'])->name('catalog.show');
 Route::get('/builder', [PcBuilderController::class, 'index'])->name('builder.index');
-Route::post('/builder/checkout', [PcBuilderController::class, 'buildToCart'])->name('builder.checkout');
+Route::post('/builder/checkout', [PcBuilderController::class, 'buildToCart'])->name('builder.checkout')->middleware('auth');
 Route::get('/calculator', [CalculatorController::class, 'index'])->name('calculator.index');
 Route::post('/calculator/evaluate', [CalculatorController::class, 'calculate'])->name('calculator.calculate');
 Route::get('/contact', [ContactController::class, 'index'])->name('contact');
 
-// Checkout & Dummy/Sandbox Payment Gateway (Module 4: order-checkout)
-Route::get('/checkout', [CheckoutController::class, 'index'])->name('checkout.index');
-Route::post('/checkout', [CheckoutController::class, 'process'])->name('checkout.process');
-Route::get('/checkout/success/{order_number}', [CheckoutController::class, 'success'])->name('checkout.success');
+// Shopping Cart (Auth-Gated: prompts guests to register/login first)
+Route::middleware('auth')->prefix('cart')->name('cart.')->group(function () {
+    Route::get('/', [CartController::class, 'index'])->name('index');
+    Route::post('/add', [CartController::class, 'add'])->name('add');
+    Route::patch('/{cartItem}', [CartController::class, 'update'])->name('update');
+    Route::delete('/{cartItem}', [CartController::class, 'remove'])->name('remove');
+    Route::delete('/', [CartController::class, 'clear'])->name('clear');
+});
+
+// Checkout & Dummy/Sandbox Payment Gateway (Auth-Gated: prompts guests to register/login first)
+Route::middleware('auth')->group(function () {
+    Route::get('/checkout', [CheckoutController::class, 'index'])->name('checkout.index');
+    Route::post('/checkout', [CheckoutController::class, 'process'])->name('checkout.process');
+    Route::get('/checkout/success/{order_number}', [CheckoutController::class, 'success'])->name('checkout.success');
+});
 
 // Public Order Tracking & Customer Order History (Module 4: order-checkout)
 Route::get('/orders/track', [OrderTrackingController::class, 'track'])->name('orders.track');
 Route::get('/customer/orders', [OrderTrackingController::class, 'myOrders'])->name('customer.orders')->middleware('auth');
+Route::post('/customer/orders/{order}/receive', [OrderTrackingController::class, 'confirmReceived'])->name('customer.orders.receive')->middleware('auth');
 
 // Customer Hardware Warranties & RMA / Support Tickets (Module 6: warranty-techsupport)
 Route::middleware('auth')->prefix('customer')->name('customer.')->group(function () {
@@ -81,50 +98,60 @@ Route::prefix('api/chat')->name('api.chat.')->group(function () {
 // Authentication Routes
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'showLoginForm'])->name('login');
-    Route::post('/login', [AuthController::class, 'login'])->name('login.post');
+    Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:storefront-login')->name('login.post');
     Route::get('/register', [AuthController::class, 'showRegisterForm'])->name('register');
     Route::post('/register', [AuthController::class, 'register'])->name('register.post');
 });
 
 Route::post('/logout', [AuthController::class, 'logout'])->name('logout')->middleware('auth');
 
+// Staff Operations Portal (secret-key gated; never linked from the storefront)
+Route::middleware('erp.key')->prefix('ops-access/{accessKey}')->group(function () {
+    Route::get('/', [ErpAuthController::class, 'showLoginForm'])->name('erp.login');
+    Route::post('/', [ErpAuthController::class, 'login'])
+        ->middleware('throttle:erp-login')
+        ->name('erp.login.post');
+});
+
 // ERP Backend Routes (Protected: Admin, Staff_Warehouse, Staff_Tech)
 Route::prefix('erp')->name('erp.')->middleware(['auth', 'role:staff'])->group(function () {
     Route::get('/', [ErpDashboardController::class, 'index'])->name('dashboard');
     Route::get('/dashboard', [ErpDashboardController::class, 'index']);
+    Route::post('/logout', [ErpAuthController::class, 'logout'])->name('logout');
 
-    // Hardware Compatibility & Power Test Bench (Accessible to all staff roles)
-    Route::get('/compatibility', [ErpCompatibilityController::class, 'index'])->name('compatibility.index');
-
-    // Sales & Assembly Orders Management (Module 4: order-checkout, Accessible to all staff)
-    Route::prefix('orders')->name('orders.')->group(function () {
+    // Sales & Assembly Orders Management (Module 4: order-checkout, Admin/Warehouse/Tech)
+    Route::prefix('orders')->name('orders.')->middleware('role:Admin,Staff_Warehouse,Staff_Tech')->group(function () {
         Route::get('/', [ErpOrderController::class, 'index'])->name('index');
         Route::get('/{order}', [ErpOrderController::class, 'show'])->name('show');
         Route::post('/{order}/status', [ErpOrderController::class, 'updateStatus'])->name('status');
         Route::post('/{order}/shipping', [ErpOrderController::class, 'updateShipping'])->name('shipping');
     });
 
-    // Admin Only: User Management Placeholder
+    // Admin Only: Staff & User Accounts Management
     Route::prefix('users')->name('users.')->middleware('role:Admin')->group(function () {
-        Route::get('/', function () {
-            return "User Management (Admin Only)";
-        })->name('index');
+        Route::get('/', [ErpUserController::class, 'index'])->name('index');
+        Route::post('/', [ErpUserController::class, 'store'])->name('store');
+        Route::put('/{user}', [ErpUserController::class, 'update'])->name('update');
+        Route::delete('/{user}', [ErpUserController::class, 'destroy'])->name('destroy');
     });
 
-    // Admin Only: Financials, Cashflow & Profit/Loss (Module 5: finance-cashflow)
-    Route::prefix('finance')->name('finance.')->middleware('role:Admin')->group(function () {
+    // Finance & Admin: Financials, Cashflow, Profit/Loss & Inventory Costing (Module 5: finance-cashflow)
+    Route::prefix('finance')->name('finance.')->middleware('role:Admin,Staff_Finance')->group(function () {
         Route::get('/', [ErpFinanceController::class, 'index'])->name('index');
         Route::get('/pnl', [ErpFinanceController::class, 'pnl'])->name('pnl');
         Route::get('/cashflow', [ErpFinanceController::class, 'cashflow'])->name('cashflow');
     });
 
+    Route::get('/inventory/costing', [InventoryController::class, 'costing'])
+        ->name('inventory.costing')
+        ->middleware('role:Admin,Staff_Finance');
+
     // Warehouse & Admin: Supply Chain & Inventory Management (Module 2: inventory-supply)
     Route::middleware('role:Admin,Staff_Warehouse')->group(function () {
-        // Inventory Overview, Low-Stock & Costing
+        // Inventory Overview & Low-Stock Alerts (non-financial)
         Route::prefix('inventory')->name('inventory.')->group(function () {
             Route::get('/', [InventoryController::class, 'index'])->name('index');
             Route::get('/low-stock', [InventoryController::class, 'lowStock'])->name('low-stock');
-            Route::get('/costing', [InventoryController::class, 'costing'])->name('costing');
         });
 
         // Serial Numbers Tracking
@@ -159,16 +186,22 @@ Route::prefix('erp')->name('erp.')->middleware(['auth', 'role:staff'])->group(fu
             Route::delete('/{supplier}/mapping/{product}', [SupplierController::class, 'removeMapping'])->name('mapping.remove');
         });
 
-        // Restock Purchase Orders & History
+        // Restock Purchase Orders: Create & Edit (Warehouse & Admin only)
         Route::prefix('restock')->name('restock.')->group(function () {
-            Route::get('/', [RestockController::class, 'index'])->name('index');
             Route::get('/create', [RestockController::class, 'create'])->name('create');
             Route::post('/', [RestockController::class, 'store'])->name('store');
             Route::get('/supplier-products', [RestockController::class, 'supplierProducts'])->name('supplier-products');
-            Route::get('/history', [RestockController::class, 'history'])->name('history');
-            Route::get('/{restockOrder}', [RestockController::class, 'show'])->name('show');
-            Route::post('/{restockOrder}/status', [RestockController::class, 'updateStatus'])->name('status');
+            Route::get('/{restockOrder}/edit', [RestockController::class, 'edit'])->name('edit');
+            Route::put('/{restockOrder}', [RestockController::class, 'update'])->name('update');
         });
+    });
+
+    // Restock Purchase Orders: Pipeline View, History & Role-Gated Status Actions
+    Route::prefix('restock')->name('restock.')->middleware('role:Admin,Staff_Warehouse,Staff_Finance')->group(function () {
+        Route::get('/', [RestockController::class, 'index'])->name('index');
+        Route::get('/history', [RestockController::class, 'history'])->name('history');
+        Route::get('/{restockOrder}', [RestockController::class, 'show'])->name('show');
+        Route::post('/{restockOrder}/status', [RestockController::class, 'updateStatus'])->name('status');
     });
 
     // Tech & Admin: Support & Workshop Dispatch (Module 6: warranty-techsupport)

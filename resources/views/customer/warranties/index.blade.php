@@ -3,49 +3,35 @@
 @section('title', 'My Hardware Warranties — GOPC')
 
 @section('content')
-<div class="container storefront-page" style="padding-top: 36px; padding-bottom: 60px;">
+<div class="container storefront-page">
     <!-- Breadcrumb & Nav -->
     <div class="storefront-page-header">
-        <div>
-            <div style="display: inline-flex; align-items: center; gap: 8px; font-size: 0.8rem; color: var(--primary); font-weight: 600;  margin-bottom: 6px;">
-                <span style="width: 6px; height: 6px; border-radius: 50%; background: var(--primary);"></span>
-                Hardware Protection & Warranty Registry
-            </div>
+        <div class="storefront-intro">
+            <div class="page-kicker"><span class="page-kicker-dot"></span>Hardware Protection &amp; Warranty Registry</div>
             <h1 class="storefront-title">Hardware warranties</h1>
-            <p style="color: var(--text-muted); font-size: 0.9rem; margin: 6px 0 0;">
+            <p class="page-lead">
                 Official store and manufacturer warranty coverage tied to your purchased hardware serial numbers.
             </p>
         </div>
-        <div style="display: flex; gap: 12px;">
-            <a href="{{ route('customer.orders') }}" class="btn btn-outline btn-sm" style="border-color: rgba(255,255,255,0.15); padding: 8px 16px;">My Order History</a>
-            <a href="{{ route('customer.support.index') }}" class="btn btn-primary btn-sm" style="padding: 8px 18px; font-weight: 600;">Support & Claims</a>
+        <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+            <a href="{{ route('customer.orders') }}" class="btn btn-outline btn-sm">My Order History</a>
+            <a href="{{ route('customer.support.index') }}" class="btn btn-primary btn-sm">Support &amp; Claims</a>
         </div>
     </div>
 
-    @if(session('success'))
-        <div class="alert alert-success" style="margin-bottom: 24px; border-radius: 8px;">
-            {{ session('success') }}
-        </div>
-    @endif
-
-    <div class="card" style="padding: 0; overflow: hidden; border-color: rgba(255,255,255,0.08);">
-        <div class="card-header" style="padding: 18px 24px; border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center;">
-            <h3 style="font-size: 1.05rem; font-weight: 700; margin: 0; color: #fff;">Active Hardware Coverage</h3>
-            <span class="badge badge-secondary" style="font-family: monospace; font-size: 0.75rem;">{{ $warranties->total() }} Units Registered</span>
+    <div class="card" style="padding: 0; overflow: hidden;">
+        <div class="section-heading-row" style="padding: 18px 24px; margin-bottom: 0;">
+            <h3>Active Hardware Coverage</h3>
+            <span class="badge badge-secondary font-mono">{{ $warranties->total() }} Units Registered</span>
         </div>
 
         @if($warranties->isEmpty())
-            <div style="text-align: center; padding: 72px 24px;">
-                <div style="width: 56px; height: 56px; margin: 0 auto 16px; border-radius: 12px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); display: flex; align-items: center; justify-content: center; color: var(--text-muted);">
-                    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-                    </svg>
-                </div>
-                <h4 style="font-weight: 700; color: #fff; margin-bottom: 8px; font-size: 1.1rem;">No Hardware Warranties Registered Yet</h4>
-                <p style="color: var(--text-muted); max-width: 440px; margin: 0 auto 24px; font-size: 0.9rem; line-height: 1.5;">
-                    When your custom PC or component orders are fulfilled, your hardware serial numbers and 3-year warranty protections will appear here automatically.
+            <div style="text-align: center; padding: 56px 24px;">
+                <h4 style="font-weight: 600; color: var(--text-primary); margin-bottom: 8px; font-size: var(--type-section-title);">No Hardware Warranties Registered Yet</h4>
+                <p class="section-subcopy" style="margin: 0 auto 22px;">
+                    When your custom PC or component orders are fulfilled, your hardware serial numbers and warranty protections will appear here automatically.
                 </p>
-                <a href="{{ route('customer.orders') }}" class="btn btn-primary" style="padding: 10px 24px; font-weight: 600;">Track My Orders</a>
+                <a href="{{ route('customer.orders') }}" class="btn btn-primary">Track My Orders</a>
             </div>
         @else
             <div class="table-responsive">

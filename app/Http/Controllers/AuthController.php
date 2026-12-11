@@ -13,10 +13,13 @@ use Illuminate\View\View;
 
 class AuthController extends Controller
 {
+    /** Used to equalize timing when the account is missing or not a customer. */
+    private const DUMMY_PASSWORD_HASH = '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi';
+
     public function showLoginForm(): View|RedirectResponse
     {
         if (Auth::check()) {
-            return $this->redirectBasedOnRole(Auth::user());
+            return redirect()->route('home');
         }
 
         return view('auth.login');
@@ -31,6 +34,15 @@ class AuthController extends Controller
 
         $field = filter_var($credentials['login'], FILTER_VALIDATE_EMAIL) ? 'email' : 'username';
 
+        // Storefront login is customer-only; staff use the private operations portal.
+        $user = User::with('role')->where($field, $credentials['login'])->first();
+
+        if (! $user || ! $user->isCustomer()) {
+            Hash::check($credentials['password'], self::DUMMY_PASSWORD_HASH);
+
+            return $this->failedLogin();
+        }
+
         $authAttempt = Auth::attempt([
             $field => $credentials['login'],
             'password' => $credentials['password'],
@@ -38,18 +50,16 @@ class AuthController extends Controller
 
         if ($authAttempt) {
             $request->session()->regenerate();
-            return $this->redirectBasedOnRole(Auth::user());
+            return redirect()->intended(route('home'));
         }
 
-        return back()
-            ->withErrors(['login' => 'Invalid credentials. Please verify your username/email and password.'])
-            ->onlyInput('login');
+        return $this->failedLogin();
     }
 
     public function showRegisterForm(): View|RedirectResponse
     {
         if (Auth::check()) {
-            return $this->redirectBasedOnRole(Auth::user());
+            return redirect()->route('home');
         }
 
         return view('auth.register');
@@ -79,7 +89,7 @@ class AuthController extends Controller
         Auth::login($user);
         $request->session()->regenerate();
 
-        return redirect()->route('home')->with('success', 'Welcome! Your account has been created successfully.');
+        return redirect()->intended(route('home'))->with('success', 'Welcome! Your account has been created successfully.');
     }
 
     public function logout(Request $request): RedirectResponse
@@ -92,12 +102,10 @@ class AuthController extends Controller
         return redirect()->route('login')->with('success', 'You have been successfully logged out.');
     }
 
-    private function redirectBasedOnRole(User $user): RedirectResponse
+    private function failedLogin(): RedirectResponse
     {
-        if ($user->isStaff()) {
-            return redirect()->intended(route('erp.dashboard'));
-        }
-
-        return redirect()->intended(route('home'));
+        return back()
+            ->withErrors(['login' => 'Invalid credentials. Please verify your username/email and password.'])
+            ->onlyInput('login');
     }
 }

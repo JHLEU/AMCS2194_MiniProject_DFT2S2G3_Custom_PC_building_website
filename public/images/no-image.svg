@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" width="400" height="300" role="img" aria-label="No image available">
+  <rect width="400" height="300" rx="10" fill="#151713"/>
+  <rect x="14" y="14" width="372" height="272" rx="8" fill="#1c1e19" stroke="#373c33" stroke-width="2" stroke-dasharray="6 6"/>
+  <g transform="translate(160, 74)" fill="none" stroke="#656569" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="0" y="0" width="80" height="62" rx="6"/>
+    <circle cx="24" cy="22" r="7"/>
+    <path d="M6 52l22-20 16 14 12-10 18 16"/>
+  </g>
+  <text x="200" y="182" text-anchor="middle" fill="#a3ab9d" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="24" font-weight="700" letter-spacing="3">NO IMAGE</text>
+  <text x="200" y="210" text-anchor="middle" fill="#656569" font-family="system-ui, -apple-system, sans-serif" font-size="13">No photo uploaded</text>
+</svg>

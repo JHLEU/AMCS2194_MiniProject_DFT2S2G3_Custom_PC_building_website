@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\CartItem;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Models\Product;
@@ -31,12 +32,40 @@ class OrderCheckoutTest extends TestCase
         $this->customer = User::where('email', 'customer@custompc.local')->firstOrFail();
     }
 
+    public function test_guest_is_prompted_to_login_before_accessing_checkout(): void
+    {
+        $this->get(route('checkout.index'))
+            ->assertRedirect(route('login'))
+            ->assertSessionHas('auth_prompt');
+
+        $this->get(route('login'))
+            ->assertOk()
+            ->assertSee('Sign in')
+            ->assertSee(route('register'));
+    }
+
     public function test_customer_can_view_checkout_screen(): void
     {
+        $this->actingAs($this->customer);
+
+        // Empty cart redirects back to shopping cart instead of fabricating a fake bundle
+        $this->get(route('checkout.index'))
+            ->assertRedirect(route('cart.index'))
+            ->assertSessionHas('error');
+
+        $cpu = Product::where('category', 'CPU')->firstOrFail();
+        CartItem::create([
+            'user_id'    => $this->customer->id,
+            'product_id' => $cpu->id,
+            'quantity'   => 1,
+        ]);
+
         $response = $this->get(route('checkout.index'));
 
         $response->assertOk()
             ->assertSee('<h1 class="storefront-title">', false)
+            ->assertSee($cpu->name)
+            ->assertSee($this->customer->email)
             ->assertSee('Instant Sandbox (1-Click Test)')
             ->assertSee('Stripe Live API Gateway')
             ->assertSee('Coming Soon');
@@ -46,6 +75,10 @@ class OrderCheckoutTest extends TestCase
     {
         $cpu = Product::where('name', 'AMD Ryzen 7 7800X3D')->firstOrFail();
         $gpu = Product::where('name', 'NVIDIA GeForce RTX 4070 Super 12GB')->firstOrFail();
+
+        $this->actingAs($this->customer);
+        CartItem::create(['user_id' => $this->customer->id, 'product_id' => $cpu->id, 'quantity' => 1]);
+        CartItem::create(['user_id' => $this->customer->id, 'product_id' => $gpu->id, 'quantity' => 1]);
 
         // Count initial In-Stock serial numbers
         $initialCpuInStock = SerialNumber::where('product_id', $cpu->id)->where('status', SerialNumber::STATUS_IN_STOCK)->count();
@@ -70,7 +103,10 @@ class OrderCheckoutTest extends TestCase
         $this->assertNotNull($order);
         $this->assertSame(Order::STATUS_PAID, $order->order_status);
         $this->assertSame('998.00', (string) $order->total_selling_amount);
-        $this->assertNotNull($order->tracking_number);
+        $this->assertNull($order->tracking_number);
+
+        // Cart is cleared after checkout
+        $this->assertSame(0, CartItem::where('user_id', $this->customer->id)->count());
 
         // Payment check
         $this->assertNotNull($order->payment);
@@ -99,6 +135,7 @@ class OrderCheckoutTest extends TestCase
     public function test_ajax_checkout_submission_returns_json_receipt(): void
     {
         $cpu = Product::where('name', 'AMD Ryzen 7 7800X3D')->firstOrFail();
+        $this->actingAs($this->customer);
 
         $response = $this->postJson(route('checkout.process'), [
             'customer_name'    => 'AJAX Customer',
@@ -128,31 +165,51 @@ class OrderCheckoutTest extends TestCase
         $order = Order::where('order_number', 'ORD-20261105-002')->firstOrFail();
         $this->assertSame(Order::STATUS_ASSEMBLING, $order->order_status);
 
+        // 1. Tech advances: Assembling -> Testing -> Ready to Ship
         $this->actingAs($this->techStaff);
 
-        // Transition: Assembling -> Testing
         $this->post(route('erp.orders.status', $order), [
             'order_status' => Order::STATUS_TESTING,
         ])->assertRedirect(route('erp.orders.show', $order));
-
         $this->assertSame(Order::STATUS_TESTING, $order->fresh()->order_status);
 
-        // Transition: Testing -> Shipped
+        // Tech cannot skip straight to Shipped (403)
+        $this->post(route('erp.orders.status', $order), [
+            'order_status' => Order::STATUS_SHIPPED,
+        ])->assertStatus(403);
+
+        // Tech completes QC -> Ready to Ship (handed off to Warehouse, redirects to index)
+        $this->post(route('erp.orders.status', $order), [
+            'order_status' => Order::STATUS_READY_TO_SHIP,
+        ])->assertRedirect(route('erp.orders.index'));
+        $this->assertSame(Order::STATUS_READY_TO_SHIP, $order->fresh()->order_status);
+
+        // 2. Warehouse assigns shipment: Ready to Ship -> Shipped
+        $this->actingAs($this->warehouseStaff);
         $this->post(route('erp.orders.status', $order), [
             'order_status'    => Order::STATUS_SHIPPED,
             'carrier'         => 'DHL Express MY',
             'tracking_number' => 'DHL-99887766MY',
-        ])->assertRedirect(route('erp.orders.show', $order));
+        ])->assertRedirect(route('erp.orders.index'));
 
         $refreshed = $order->fresh();
         $this->assertSame(Order::STATUS_SHIPPED, $refreshed->order_status);
         $this->assertSame('DHL Express MY', $refreshed->carrier);
         $this->assertSame('DHL-99887766MY', $refreshed->tracking_number);
 
-        // Transition: Shipped -> Completed (Reserved SNs become Sold)
-        $this->post(route('erp.orders.status', $order), [
-            'order_status' => Order::STATUS_COMPLETED,
-        ])->assertRedirect(route('erp.orders.show', $order));
+        // Warehouse can no longer view Shipped order (403)
+        $this->get(route('erp.orders.show', $order))->assertStatus(403);
+
+        // 3. Non-owning customer cannot confirm receipt (403)
+        $otherCustomer = User::factory()->create(['role_id' => $this->customer->role_id]);
+        $this->actingAs($otherCustomer)
+            ->post(route('customer.orders.receive', $order))
+            ->assertStatus(403);
+
+        // 4. Owning Customer confirms "Order Received": Shipped -> Completed (Reserved SNs become Sold)
+        $this->actingAs($this->customer)
+            ->post(route('customer.orders.receive', $order))
+            ->assertRedirect(route('customer.orders'));
 
         $completedOrder = $order->fresh();
         $this->assertSame(Order::STATUS_COMPLETED, $completedOrder->order_status);
@@ -227,32 +284,64 @@ class OrderCheckoutTest extends TestCase
 
     public function test_erp_orders_management_accessible_to_staff_and_protected_from_customers(): void
     {
-        $order = Order::where('order_number', 'ORD-20261102-001')->firstOrFail();
+        $completedOrder = Order::where('order_number', 'ORD-20261102-001')->firstOrFail();
+        $assemblingOrder = Order::where('order_number', 'ORD-20261105-002')->firstOrFail();
+        $financeStaff = User::where('email', 'finance@custompc.local')->firstOrFail();
 
-        // Customer receives 403
+        // Customer & Finance receive 403 on ERP orders queue
         $this->actingAs($this->customer)->get(route('erp.orders.index'))->assertStatus(403);
-        $this->actingAs($this->customer)->get(route('erp.orders.show', $order))->assertStatus(403);
+        $this->actingAs($this->customer)->get(route('erp.orders.show', $completedOrder))->assertStatus(403);
+        $this->actingAs($financeStaff)->get(route('erp.orders.index'))->assertStatus(403);
 
-        // Staff can access
-        $this->actingAs($this->admin)->get(route('erp.orders.index'))->assertOk()->assertSee('Orders Queue');
-        $this->actingAs($this->warehouseStaff)->get(route('erp.orders.index'))->assertOk();
-        $this->actingAs($this->techStaff)->get(route('erp.orders.show', $order))->assertOk()->assertSee($order->order_number);
+        // Admin sees all orders + financials
+        $this->actingAs($this->admin)->get(route('erp.orders.index'))
+            ->assertOk()
+            ->assertSee('Orders Queue')
+            ->assertSee('Total Valid Revenue');
+
+        // Tech sees Assembling order without financial columns, and cannot view Completed order
+        $this->actingAs($this->techStaff)->get(route('erp.orders.index'))
+            ->assertOk()
+            ->assertSee($assemblingOrder->order_number)
+            ->assertDontSee('Total Valid Revenue');
+        $this->actingAs($this->techStaff)->get(route('erp.orders.show', $assemblingOrder))
+            ->assertOk()
+            ->assertDontSee('Financials &amp; Margin Breakdown', false);
+        $this->actingAs($this->techStaff)->get(route('erp.orders.show', $completedOrder))->assertStatus(403);
+
+        // Warehouse sees only Ready to Ship orders without financial columns
+        $this->actingAs($this->warehouseStaff)->get(route('erp.orders.index'))
+            ->assertOk()
+            ->assertDontSee($assemblingOrder->order_number)
+            ->assertDontSee('Total Valid Revenue');
+        $this->actingAs($this->warehouseStaff)->get(route('erp.orders.show', $assemblingOrder))->assertStatus(403);
     }
 
     public function test_erp_staff_can_update_order_shipping_consignment(): void
     {
         $order = Order::where('order_number', 'ORD-20261105-002')->firstOrFail();
+        $order->update(['order_status' => Order::STATUS_READY_TO_SHIP, 'tracking_number' => null, 'carrier' => null]);
 
         $this->actingAs($this->warehouseStaff);
+
+        // Warehouse can revert Ready to Ship -> Testing
+        $this->post(route('erp.orders.status', $order), [
+            'order_status' => Order::STATUS_TESTING,
+        ])->assertRedirect(route('erp.orders.index'));
+        $this->assertSame(Order::STATUS_TESTING, $order->fresh()->order_status);
+
+        // Move back to Ready to Ship and assign shipment via shipping endpoint
+        $order->refresh()->update(['order_status' => Order::STATUS_READY_TO_SHIP]);
 
         $response = $this->post(route('erp.orders.shipping', $order), [
             'carrier'         => 'Ninja Van Cargo',
             'tracking_number' => 'NINJA-887766MY',
         ]);
 
-        $response->assertRedirect(route('erp.orders.show', $order));
+        $response->assertRedirect(route('erp.orders.index'));
 
         $updated = $order->fresh();
+        $this->assertSame(Order::STATUS_SHIPPED, $updated->order_status);
         $this->assertSame('Ninja Van Cargo', $updated->carrier);
         $this->assertSame('NINJA-887766MY', $updated->tracking_number);
     }
@@ -261,6 +350,7 @@ class OrderCheckoutTest extends TestCase
     {
         $product = Product::firstOrFail();
         $this->assertGreaterThan(1.00, (float) $product->selling_price);
+        $this->actingAs($this->customer);
 
         $payload = [
             'customer_name'    => 'Security Tester',

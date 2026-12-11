@@ -13,6 +13,7 @@ class Role extends Model
     public const ROLE_ADMIN = 'Admin';
     public const ROLE_WAREHOUSE = 'Staff_Warehouse';
     public const ROLE_TECH = 'Staff_Tech';
+    public const ROLE_FINANCE = 'Staff_Finance';
     public const ROLE_CUSTOMER = 'Customer';
 
     protected $fillable = [

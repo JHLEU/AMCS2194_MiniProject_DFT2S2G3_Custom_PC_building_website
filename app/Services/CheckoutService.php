@@ -40,8 +40,8 @@ class CheckoutService
                 'total_selling_amount' => 0.00,
                 'total_cost_amount'    => 0.00,
                 'order_status'         => $autoPay ? Order::STATUS_PAID : Order::STATUS_PENDING,
-                'tracking_number'      => $autoPay ? $this->generateTrackingNumber() : null,
-                'carrier'              => $autoPay ? 'J&T Express Cargo' : null,
+                'tracking_number'      => null,
+                'carrier'              => null,
             ]);
 
             $totalSelling = 0.00;
@@ -127,9 +127,7 @@ class CheckoutService
             $payment->save();
 
             $order->update([
-                'order_status'    => Order::STATUS_PAID,
-                'tracking_number' => $order->tracking_number ?? $this->generateTrackingNumber(),
-                'carrier'         => $order->carrier ?? 'J&T Express Cargo',
+                'order_status' => Order::STATUS_PAID,
             ]);
 
             $this->reserveSerialNumbers($order);

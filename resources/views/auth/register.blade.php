@@ -9,8 +9,8 @@
             <h1 class="storefront-title">
                 Create an account
             </h1>
-            <p style="color: var(--text-muted); font-size: 0.8125rem; margin: 0;">
-                Register to save custom builds, track orders, and register hardware warranties
+            <p class="section-subcopy" style="margin: 4px auto 0; font-size: 0.875rem;">
+                Register to use the shopping cart, save custom builds, track orders, and register hardware warranties
             </p>
         </div>
 

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\CartItem;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Models\Product;
@@ -19,48 +20,55 @@ class CheckoutController extends Controller
     ) {}
 
     /**
-     * Display the checkout review & payment gateway screen.
+     * Display the checkout review & payment gateway screen for the authenticated user's cart.
      */
-    public function index(Request $request): View
+    public function index(Request $request): View|RedirectResponse
     {
-        $productIds = [];
+        $user = Auth::user();
+        $cartItems = $user->cartItems()->with('product')->orderBy('id')->get();
 
-        if ($request->filled('product_ids')) {
-            $raw = $request->input('product_ids');
+        // Allow direct authenticated product_ids query to populate empty cart
+        if ($cartItems->isEmpty() && ($request->filled('product_ids') || $request->filled('products'))) {
+            $raw = $request->filled('product_ids')
+                ? $request->input('product_ids')
+                : $request->input('products');
             $productIds = is_array($raw) ? $raw : explode(',', (string) $raw);
-        } elseif ($request->filled('products')) {
-            $productIds = (array) $request->input('products');
-        }
+            $cleanIds = array_filter(array_map('intval', $productIds));
+            $validIds = empty($cleanIds) ? [] : Product::whereIn('id', $cleanIds)->pluck('id')->all();
 
-        $productIds = array_filter(array_map('intval', $productIds));
-
-        // Default flagship bundle if empty
-        if (empty($productIds)) {
-            $defaultProducts = Product::whereIn('id', [1, 3, 4, 5, 6, 7])->get();
-            if ($defaultProducts->isEmpty()) {
-                $defaultProducts = Product::limit(6)->get();
+            if (! empty($validIds)) {
+                CartItem::addProductsForUser($user->id, $validIds);
+                $cartItems = $user->cartItems()->with('product')->orderBy('id')->get();
             }
-        } else {
-            $defaultProducts = Product::whereIn('id', $productIds)->get();
         }
 
-        $items = $defaultProducts->map(function (Product $prod) {
+        $cartItems = $cartItems->filter(fn (CartItem $item) => $item->product !== null)->values();
+
+        if ($cartItems->isEmpty()) {
+            return redirect()
+                ->route('cart.index')
+                ->with('error', 'Your shopping cart is empty. Please add components before checking out.');
+        }
+
+        $items = $cartItems->map(function (CartItem $cartItem) {
+            $prod = $cartItem->product;
+            $qty = max(1, (int) $cartItem->quantity);
+
             return [
                 'product'    => $prod,
-                'quantity'   => 1,
+                'quantity'   => $qty,
                 'unit_price' => (float) $prod->selling_price,
-                'subtotal'   => (float) $prod->selling_price,
+                'subtotal'   => (float) $prod->selling_price * $qty,
             ];
         });
 
         $totalAmount = $items->sum('subtotal');
 
-        $user = Auth::user();
         $defaultCustomer = [
-            'name'    => $user?->name ?? 'Bryan Tan',
-            'phone'   => $user?->phone ?? '+60 12-345 6789',
-            'email'   => $user?->email ?? 'customer@custompc.local',
-            'address' => '12A, Jalan Kiara 3, Mont Kiara, 50480 Kuala Lumpur',
+            'name'    => $user->name ?? $user->username ?? '',
+            'phone'   => $user->phone ?? '',
+            'email'   => $user->email ?? '',
+            'address' => '',
         ];
 
         return view('checkout.index', [
@@ -145,6 +153,8 @@ class CheckoutController extends Controller
             true // Auto-confirm dummy payment
         );
 
+        Auth::user()->cartItems()->delete();
+
         if ($request->expectsJson() || $request->ajax()) {
             return response()->json([
                 'success'        => true,
@@ -168,6 +178,9 @@ class CheckoutController extends Controller
         $order = Order::where('order_number', $orderNumber)
             ->with(['items.product', 'payment', 'serialNumbers'])
             ->firstOrFail();
+
+        $user = Auth::user();
+        abort_unless($user && ($order->customer_id === $user->id || $user->isStaff()), 403);
 
         return view('checkout.success', [
             'order' => $order,

@@ -32,5 +32,6 @@
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
+        <env name="ERP_ACCESS_KEY" value="test-erp-access-key-9f4c2e7a1b8d"/>
     </php>
 </phpunit>

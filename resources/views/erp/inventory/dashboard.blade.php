@@ -5,15 +5,17 @@
 
 @section('content')
 <div class="stat-grid">
-    <div class="stat-card">
-        <div>
-            <div class="stat-label">Total Inventory Valuation</div>
-            <div class="stat-val" style="color: var(--accent);">
-                RM {{ number_format((float) ($costing['overall']['total_valuation'] ?? 0), 2) }}
+    @if(Auth::user()->canViewFinancials())
+        <div class="stat-card">
+            <div>
+                <div class="stat-label">Total Inventory Valuation</div>
+                <div class="stat-val" style="color: var(--accent);">
+                    RM {{ number_format((float) ($costing['overall']['total_valuation'] ?? 0), 2) }}
+                </div>
             </div>
+            <div class="stat-icon"></div>
         </div>
-        <div class="stat-icon"></div>
-    </div>
+    @endif
 
     <div class="stat-card">
         <div>
@@ -53,7 +55,9 @@
     <a href="{{ route('erp.serials.index') }}" class="btn btn-outline btn-sm">Serial Number Ledger</a>
     <a href="{{ route('erp.restock.index') }}" class="btn btn-outline btn-sm">Restock Purchase Orders</a>
     <a href="{{ route('erp.suppliers.index') }}" class="btn btn-outline btn-sm">Suppliers & Mapping</a>
-    <a href="{{ route('erp.inventory.costing') }}" class="btn btn-outline btn-sm">Batch Costing & Valuation</a>
+    @if(Auth::user()->canViewFinancials())
+        <a href="{{ route('erp.inventory.costing') }}" class="btn btn-outline btn-sm">Batch Costing & Valuation</a>
+    @endif
 </div>
 
 <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 24px; align-items: start;">
@@ -104,11 +108,13 @@
         @endif
     </div>
 
-    <!-- Category Valuation Card -->
+    <!-- Category Breakdown Card -->
     <div class="card" style="padding: 0; overflow: hidden;">
         <div class="card-header">
             <span class="card-title" style="margin: 0;">Inventory by Category</span>
-            <a href="{{ route('erp.inventory.costing') }}" class="btn btn-outline btn-sm">Cost Report</a>
+            @if(Auth::user()->canViewFinancials())
+                <a href="{{ route('erp.inventory.costing') }}" class="btn btn-outline btn-sm">Cost Report</a>
+            @endif
         </div>
         <div class="table-responsive">
             <table class="table">
@@ -116,7 +122,9 @@
                     <tr>
                         <th>Category</th>
                         <th>Units</th>
-                        <th class="text-right">Valuation</th>
+                        @if(Auth::user()->canViewFinancials())
+                            <th class="text-right">Valuation</th>
+                        @endif
                     </tr>
                 </thead>
                 <tbody>
@@ -124,13 +132,15 @@
                         <tr>
                             <td><strong>{{ $cat['category'] }}</strong></td>
                             <td>{{ (int) $cat['in_stock_count'] }}</td>
-                            <td class="text-right font-mono" style="font-weight: 600;">
-                                RM {{ number_format((float) $cat['category_valuation'], 2) }}
-                            </td>
+                            @if(Auth::user()->canViewFinancials())
+                                <td class="text-right font-mono" style="font-weight: 600;">
+                                    RM {{ number_format((float) $cat['category_valuation'], 2) }}
+                                </td>
+                            @endif
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="3" style="text-align: center; padding: 20px; color: var(--text-muted);">No in-stock items found.</td>
+                            <td colspan="{{ Auth::user()->canViewFinancials() ? 3 : 2 }}" style="text-align: center; padding: 20px; color: var(--text-muted);">No in-stock items found.</td>
                         </tr>
                     @endforelse
                 </tbody>

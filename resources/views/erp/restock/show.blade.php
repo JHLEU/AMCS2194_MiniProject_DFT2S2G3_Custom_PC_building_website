@@ -118,13 +118,26 @@
             </div>
 
             @if($order->status === 'Pending')
-                <form action="{{ route('erp.restock.status', $order) }}" method="POST" style="margin-bottom: 10px;">
-                    @csrf
-                    <input type="hidden" name="status" value="Approved">
-                    <button type="submit" class="btn btn-primary" style="width: 100%;">
-                        Approve Purchase Order
-                    </button>
-                </form>
+                @if(Auth::user()->isAdmin() || Auth::user()->isWarehouse())
+                    <a href="{{ route('erp.restock.edit', $order) }}" class="btn btn-outline" style="width: 100%; justify-content: center; margin-bottom: 10px;">
+                        Edit Purchase Order
+                    </a>
+                @endif
+
+                @if(Auth::user()->isAdmin() || Auth::user()->isFinance())
+                    <form action="{{ route('erp.restock.status', $order) }}" method="POST" style="margin-bottom: 10px;">
+                        @csrf
+                        <input type="hidden" name="status" value="Approved">
+                        <button type="submit" class="btn btn-primary" style="width: 100%;">
+                            Approve Purchase Order
+                        </button>
+                    </form>
+                @else
+                    <div class="alert alert-warning" style="margin-bottom: 10px; font-size: 0.82rem;">
+                        Awaiting Finance approval before stock can be received.
+                    </div>
+                @endif
+
                 <form action="{{ route('erp.restock.status', $order) }}" method="POST" onsubmit="return confirm('Cancel this purchase order?');">
                     @csrf
                     <input type="hidden" name="status" value="Cancelled">
@@ -133,28 +146,34 @@
                     </button>
                 </form>
             @elseif($order->status === 'Approved')
-                <form action="{{ route('erp.restock.status', $order) }}" method="POST">
-                    @csrf
-                    <input type="hidden" name="status" value="Completed">
+                @if(Auth::user()->isAdmin() || Auth::user()->isWarehouse())
+                    <form action="{{ route('erp.restock.status', $order) }}" method="POST">
+                        @csrf
+                        <input type="hidden" name="status" value="Completed">
 
-                    <div style="background: rgba(15, 23, 42, 0.7); border: 1px solid var(--border-color); padding: 12px; border-radius: 6px; margin-bottom: 14px; font-size: 0.82rem;">
-                        <label style="display: flex; align-items: flex-start; gap: 8px; cursor: pointer;">
-                            <input type="checkbox" name="auto_generate_sn" value="1" checked style="margin-top: 3px;">
-                            <span><strong>Auto-provision Serial Numbers:</strong> Automatically register physical <code>In-Stock</code> serial numbers for all line items at their PO unit costs.</span>
-                        </label>
+                        <div style="background: rgba(15, 23, 42, 0.7); border: 1px solid var(--border-color); padding: 12px; border-radius: 6px; margin-bottom: 14px; font-size: 0.82rem;">
+                            <label style="display: flex; align-items: flex-start; gap: 8px; cursor: pointer;">
+                                <input type="checkbox" name="auto_generate_sn" value="1" checked style="margin-top: 3px;">
+                                <span><strong>Auto-provision Serial Numbers:</strong> Automatically register physical <code>In-Stock</code> serial numbers for all line items at their PO unit costs.</span>
+                            </label>
+                        </div>
+
+                        <button type="submit" class="btn btn-primary" style="width: 100%; margin-bottom: 10px; background: var(--success);">
+                            Receive Stock & Complete Order
+                        </button>
+                    </form>
+                    <form action="{{ route('erp.restock.status', $order) }}" method="POST" onsubmit="return confirm('Cancel this approved order?');">
+                        @csrf
+                        <input type="hidden" name="status" value="Cancelled">
+                        <button type="submit" class="btn btn-outline btn-sm" style="width: 100%; color: var(--danger);">
+                            Cancel Order
+                        </button>
+                    </form>
+                @else
+                    <div class="alert alert-info" style="margin-bottom: 0; font-size: 0.82rem;">
+                        Approved by Finance. Awaiting Warehouse stock receipt and completion.
                     </div>
-
-                    <button type="submit" class="btn btn-primary" style="width: 100%; margin-bottom: 10px; background: var(--success);">
-                        Receive Stock & Complete Order
-                    </button>
-                </form>
-                <form action="{{ route('erp.restock.status', $order) }}" method="POST" onsubmit="return confirm('Cancel this approved order?');">
-                    @csrf
-                    <input type="hidden" name="status" value="Cancelled">
-                    <button type="submit" class="btn btn-outline btn-sm" style="width: 100%; color: var(--danger);">
-                        Cancel Order
-                    </button>
-                </form>
+                @endif
             @elseif($order->status === 'Completed')
                 <div class="alert alert-success" style="margin-bottom: 0;">
                     This transaction is finalized. Stock has been received into inventory.

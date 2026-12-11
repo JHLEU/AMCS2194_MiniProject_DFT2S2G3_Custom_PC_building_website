@@ -40,8 +40,10 @@
                             <th>Hardware Product</th>
                             <th>Category</th>
                             <th style="text-align: center;">Qty</th>
-                            <th style="text-align: right;">Unit Price</th>
-                            <th style="text-align: right;">Subtotal</th>
+                            @if(Auth::user()->canViewFinancials())
+                                <th style="text-align: right;">Unit Price</th>
+                                <th style="text-align: right;">Subtotal</th>
+                            @endif
                         </tr>
                     </thead>
                     <tbody>
@@ -55,21 +57,25 @@
                                 </td>
                                 <td><span class="badge badge-info">{{ $item->product?->category }}</span></td>
                                 <td style="text-align: center;">{{ $item->quantity }}</td>
-                                <td style="text-align: right;">RM {{ number_format($item->unit_price, 2) }}</td>
-                                <td style="text-align: right; font-weight: 700; color: #fff;">
-                                    RM {{ number_format($item->subtotal, 2) }}
-                                </td>
+                                @if(Auth::user()->canViewFinancials())
+                                    <td style="text-align: right;">RM {{ number_format($item->unit_price, 2) }}</td>
+                                    <td style="text-align: right; font-weight: 700; color: #fff;">
+                                        RM {{ number_format($item->subtotal, 2) }}
+                                    </td>
+                                @endif
                             </tr>
                         @endforeach
                     </tbody>
-                    <tfoot>
-                        <tr>
-                            <td colspan="4" style="text-align: right; font-weight: 700; color: #fff;">Selling Price Total:</td>
-                            <td style="text-align: right; font-weight: 800; font-size: 1.15rem; color: var(--accent);">
-                                RM {{ number_format($order->total_selling_amount, 2) }}
-                            </td>
-                        </tr>
-                    </tfoot>
+                    @if(Auth::user()->canViewFinancials())
+                        <tfoot>
+                            <tr>
+                                <td colspan="4" style="text-align: right; font-weight: 700; color: #fff;">Selling Price Total:</td>
+                                <td style="text-align: right; font-weight: 800; font-size: 1.15rem; color: var(--accent);">
+                                    RM {{ number_format($order->total_selling_amount, 2) }}
+                                </td>
+                            </tr>
+                        </tfoot>
+                    @endif
                 </table>
             </div>
         </div>
@@ -93,7 +99,9 @@
                                 <th>Serial Number (SN)</th>
                                 <th>Hardware Product</th>
                                 <th>Status</th>
-                                <th style="text-align: right;">Batch Unit Cost</th>
+                                @if(Auth::user()->canViewFinancials())
+                                    <th style="text-align: right;">Batch Unit Cost</th>
+                                @endif
                             </tr>
                         </thead>
                         <tbody>
@@ -108,9 +116,11 @@
                                             {{ $sn->status }}
                                         </span>
                                     </td>
-                                    <td style="text-align: right; font-family: monospace;">
-                                        RM {{ number_format($sn->batch_cost, 2) }}
-                                    </td>
+                                    @if(Auth::user()->canViewFinancials())
+                                        <td style="text-align: right; font-family: monospace;">
+                                            RM {{ number_format($sn->batch_cost, 2) }}
+                                        </td>
+                                    @endif
                                 </tr>
                             @endforeach
                         </tbody>
@@ -119,6 +129,7 @@
             @endif
         </div>
 
+        @if(Auth::user()->canViewFinancials())
         <!-- Profit & Loss Summary -->
         <div class="card">
             <h3 class="card-title" style="margin-bottom: 14px;">Financials & Margin Breakdown</h3>
@@ -149,6 +160,7 @@
                 </div>
             </div>
         </div>
+        @endif
     </div>
 
     <!-- Right Column: Status Actions, Customer & Logistics -->
@@ -188,17 +200,60 @@
                     </form>
                 @endif
 
-                @if($order->order_status === \App\Models\Order::STATUS_TESTING)
+                @if($order->order_status === \App\Models\Order::STATUS_TESTING && (Auth::user()->isAdmin() || Auth::user()->isTech()))
                     <form action="{{ route('erp.orders.status', $order) }}" method="POST">
                         @csrf
-                        <input type="hidden" name="order_status" value="{{ \App\Models\Order::STATUS_SHIPPED }}">
-                        <button type="submit" class="btn btn-primary" style="width: 100%; justify-content: center; background: #10b981; color: #fff;">
-                            Hand Over to Courier & Dispatch &rarr;
+                        <input type="hidden" name="order_status" value="{{ \App\Models\Order::STATUS_READY_TO_SHIP }}">
+                        <button type="submit" class="btn btn-primary" style="width: 100%; justify-content: center;">
+                            Complete QC &mdash; Mark Ready to Ship &rarr;
+                        </button>
+                    </form>
+                    <form action="{{ route('erp.orders.status', $order) }}" method="POST">
+                        @csrf
+                        <input type="hidden" name="order_status" value="{{ \App\Models\Order::STATUS_ASSEMBLING }}">
+                        <button type="submit" class="btn btn-outline" style="width: 100%; justify-content: center;">
+                            &larr; Revert to Bench Assembly
                         </button>
                     </form>
                 @endif
 
-                @if($order->order_status === \App\Models\Order::STATUS_SHIPPED)
+                @if($order->order_status === \App\Models\Order::STATUS_READY_TO_SHIP && (Auth::user()->isAdmin() || Auth::user()->isWarehouse()))
+                    <form action="{{ route('erp.orders.status', $order) }}" method="POST" style="display: flex; flex-direction: column; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--border-color);">
+                        @csrf
+                        <input type="hidden" name="order_status" value="{{ \App\Models\Order::STATUS_SHIPPED }}">
+                        <div class="form-group" style="margin-bottom: 0;">
+                            <label for="assign_carrier" class="form-label">Courier Carrier *</label>
+                            <input type="text" name="carrier" id="assign_carrier" class="form-input"
+                                   value="{{ old('carrier', $order->carrier ?? 'J&T Express Cargo') }}" required>
+                        </div>
+                        <div class="form-group" style="margin-bottom: 0;">
+                            <label for="assign_tracking_number" class="form-label">Tracking Consignment No. *</label>
+                            <input type="text" name="tracking_number" id="assign_tracking_number" class="form-input"
+                                   value="{{ old('tracking_number', $order->tracking_number ?? '') }}" placeholder="e.g., JT-MY2612110001" required>
+                        </div>
+                        <button type="submit" class="btn btn-primary" style="width: 100%; justify-content: center;">
+                            Assign Shipment &amp; Dispatch &rarr;
+                        </button>
+                    </form>
+
+                    <form action="{{ route('erp.orders.status', $order) }}" method="POST">
+                        @csrf
+                        <input type="hidden" name="order_status" value="{{ \App\Models\Order::STATUS_TESTING }}">
+                        <button type="submit" class="btn btn-outline" style="width: 100%; justify-content: center;">
+                            &larr; Revert to Testing &amp; QC
+                        </button>
+                    </form>
+
+                    <form action="{{ route('erp.orders.status', $order) }}" method="POST">
+                        @csrf
+                        <input type="hidden" name="order_status" value="{{ \App\Models\Order::STATUS_ASSEMBLING }}">
+                        <button type="submit" class="btn btn-outline" style="width: 100%; justify-content: center;">
+                            &larr; Revert to Bench Assembly
+                        </button>
+                    </form>
+                @endif
+
+                @if($order->order_status === \App\Models\Order::STATUS_SHIPPED && Auth::user()->isAdmin())
                     <form action="{{ route('erp.orders.status', $order) }}" method="POST">
                         @csrf
                         <input type="hidden" name="order_status" value="{{ \App\Models\Order::STATUS_COMPLETED }}">
@@ -220,6 +275,7 @@
             </div>
         </div>
 
+        @if(Auth::user()->isAdmin() && $order->order_status !== \App\Models\Order::STATUS_READY_TO_SHIP)
         <!-- Logistics & Courier Dispatch Card -->
         <div class="card">
             <h3 class="card-title" style="margin-bottom: 14px;">Courier Consignment</h3>
@@ -243,6 +299,7 @@
                 </button>
             </form>
         </div>
+        @endif
 
         <!-- Customer & Delivery Card -->
         <div class="card">

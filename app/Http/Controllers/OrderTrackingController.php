@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\Order;
+use App\Services\CheckoutService;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\View\View;
@@ -39,12 +41,13 @@ class OrderTrackingController extends Controller
 
         // Ordered timeline steps
         $milestoneSteps = [
-            Order::STATUS_PENDING    => ['title' => 'Pending Payment', 'desc' => 'Order created and awaiting settlement.', 'icon' => '📝'],
-            Order::STATUS_PAID       => ['title' => 'Payment Confirmed', 'desc' => 'Transaction verified. Hardware parts allocated.', 'icon' => '💳'],
-            Order::STATUS_ASSEMBLING => ['title' => 'Bench Assembly', 'desc' => 'Technician currently assembling chassis and cabling.', 'icon' => '🔧'],
-            Order::STATUS_TESTING    => ['title' => 'Testing & QC', 'desc' => 'BIOS tuning, thermal stress testing & benchmark run.', 'icon' => '⚡'],
-            Order::STATUS_SHIPPED    => ['title' => 'Dispatched', 'desc' => 'Packaged in shockproof carton and handed to courier.', 'icon' => '🚚'],
-            Order::STATUS_COMPLETED  => ['title' => 'Delivered', 'desc' => 'Handed over to customer / signed upon delivery.', 'icon' => '✔'],
+            Order::STATUS_PENDING       => ['title' => 'Pending Payment', 'desc' => 'Order created and awaiting settlement.', 'icon' => '📝'],
+            Order::STATUS_PAID          => ['title' => 'Payment Confirmed', 'desc' => 'Transaction verified. Hardware parts allocated.', 'icon' => '💳'],
+            Order::STATUS_ASSEMBLING    => ['title' => 'Bench Assembly', 'desc' => 'Technician currently assembling chassis and cabling.', 'icon' => '🔧'],
+            Order::STATUS_TESTING       => ['title' => 'Testing & QC', 'desc' => 'BIOS tuning, thermal stress testing & benchmark run.', 'icon' => '⚡'],
+            Order::STATUS_READY_TO_SHIP => ['title' => 'Ready to Ship', 'desc' => 'QC passed. Staged for warehouse courier assignment.', 'icon' => '📦'],
+            Order::STATUS_SHIPPED       => ['title' => 'Dispatched', 'desc' => 'Packaged in shockproof carton and handed to courier.', 'icon' => '🚚'],
+            Order::STATUS_COMPLETED     => ['title' => 'Delivered', 'desc' => 'Handed over to customer / signed upon delivery.', 'icon' => '✔'],
         ];
 
         return view('orders.track', [
@@ -73,5 +76,29 @@ class OrderTrackingController extends Controller
         return view('orders.index', [
             'orders' => $orders,
         ]);
+    }
+
+    /**
+     * Customer confirms delivery of a Shipped order, marking it Completed & activating warranties.
+     */
+    public function confirmReceived(Request $request, Order $order): RedirectResponse
+    {
+        $user = Auth::user();
+        $ownsOrder = (int) $order->customer_id === (int) $user->id
+            || ($order->customer_id === null && strcasecmp((string) $order->customer_email, (string) $user->email) === 0);
+
+        abort_unless($ownsOrder, 403);
+
+        if ($order->order_status !== Order::STATUS_SHIPPED) {
+            return redirect()
+                ->route('customer.orders')
+                ->with('error', 'Only shipped orders can be marked as received.');
+        }
+
+        app(CheckoutService::class)->updateOrderStatus($order, Order::STATUS_COMPLETED);
+
+        return redirect()
+            ->route('customer.orders')
+            ->with('success', "Order {$order->order_number} marked as delivered and warranties activated!");
     }
 }

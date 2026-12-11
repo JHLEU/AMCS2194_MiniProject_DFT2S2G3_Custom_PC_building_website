@@ -2,8 +2,12 @@
 
 namespace App\Providers;
 
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Support\Str;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -20,6 +24,20 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        RateLimiter::for('storefront-login', function (Request $request) {
+            return [
+                Limit::perMinute(10)->by(Str::lower((string) $request->input('login')).'|'.$request->ip()),
+                Limit::perMinute(30)->by($request->ip()),
+            ];
+        });
+
+        RateLimiter::for('erp-login', function (Request $request) {
+            return [
+                Limit::perMinute(5)->by(Str::lower((string) $request->input('login')).'|'.$request->ip()),
+                Limit::perMinute(20)->by($request->ip()),
+            ];
+        });
+
         View::composer('layouts.app', function ($view) {
             $contactInfo = [
                 'store_name'       => 'Custom PC Enterprise & Workshop',

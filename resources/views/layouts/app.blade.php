@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="{{ asset('css/shopping-assistant.css') }}">
     @yield('styles')
     <link rel="stylesheet" href="{{ asset('css/storefront.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/catalog.css') }}">
 </head>
 <body class="storefront">
     <a class="storefront-skip" href="#storefront-content">Skip to content</a>
@@ -21,13 +22,20 @@
 
         <nav class="main-nav" id="storefront-navigation" aria-label="Storefront">
             <a href="{{ route('home') }}" class="main-nav-link {{ request()->routeIs('home') ? 'active' : '' }}">Home</a>
-            <a href="{{ route('builder.index') }}" class="main-nav-link {{ request()->routeIs('builder.*') ? 'active' : '' }}">PC Builder</a>
-            <a href="{{ route('calculator.index') }}" class="main-nav-link {{ request()->routeIs('calculator.*') ? 'active' : '' }}">Performance calculator</a>
-            <a href="{{ route('orders.track') }}" class="main-nav-link {{ request()->routeIs('orders.track') ? 'active' : '' }}">Track order</a>
-            <a href="{{ route('checkout.index') }}" class="main-nav-link {{ request()->routeIs('checkout.*') ? 'active' : '' }}">Checkout</a>
+            <a href="{{ route('catalog.index') }}" class="main-nav-link {{ request()->routeIs('catalog.*') || request()->routeIs('builder.*') ? 'active' : '' }}">Hardware Catalog</a>
+            <a href="{{ route('calculator.index') }}" class="main-nav-link {{ request()->routeIs('calculator.*') ? 'active' : '' }}">Performance Calculator</a>
+            <a href="{{ route('orders.track') }}" class="main-nav-link {{ request()->routeIs('orders.track') ? 'active' : '' }}">Track Order</a>
+            <a href="{{ route('contact') }}" class="main-nav-link {{ request()->routeIs('contact') ? 'active' : '' }}">Contact</a>
         </nav>
 
         <div class="storefront-account">
+            <a href="{{ route('cart.index') }}" class="btn btn-outline btn-sm storefront-cart-link {{ request()->routeIs('cart.*') || request()->routeIs('checkout.*') ? 'active' : '' }}">
+                <span>Cart</span>
+                @auth
+                    @php $navCartCount = Auth::user()->cartItems()->sum('quantity'); @endphp
+                    <span class="cart-count-pill font-mono">{{ $navCartCount }}</span>
+                @endauth
+            </a>
             @auth
                 <!-- Tactical User Profile Dropdown -->
                 <div class="user-menu-wrapper" id="userMenuWrapper">
@@ -46,14 +54,6 @@
                             <div class="user-dropdown-title">{{ Auth::user()->name ?? Auth::user()->username }}</div>
                             <div class="user-dropdown-sub">{{ Auth::user()->email ?? 'Verified Account' }}</div>
                         </div>
-
-                        @if(Auth::user()->isStaff())
-                            <a href="{{ route('erp.dashboard') }}" class="user-dropdown-item" style="color: var(--primary);">
-                                <span>ERP Console</span>
-                                <span class="badge badge-primary">Staff</span>
-                            </a>
-                            <div class="user-dropdown-sep"></div>
-                        @endif
 
                         <a href="{{ route('customer.orders') }}" class="user-dropdown-item {{ request()->routeIs('customer.orders') ? 'active' : '' }}">
                             <span>My Orders</span>
@@ -148,19 +148,6 @@
             <div class="footer-bottom-bar">
                 <div>
                     &copy; {{ date('Y') }} GOPC Engineering. Precision serialized hardware builds.
-                </div>
-                <div>
-                    @auth
-                        @if(Auth::user()->isStaff())
-                            <a href="{{ route('erp.dashboard') }}" style="color: var(--primary); font-family: 'Geist Mono', monospace;">
-                                ● Staff Console
-                            </a>
-                        @endif
-                    @else
-                        <a href="{{ route('login') }}" style="color: var(--text-muted); font-family: 'Geist Mono', monospace;">
-                            Staff Portal &rarr;
-                        </a>
-                    @endauth
                 </div>
             </div>
         </div>

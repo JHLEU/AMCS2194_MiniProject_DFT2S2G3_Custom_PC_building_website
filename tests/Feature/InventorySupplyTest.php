@@ -10,6 +10,8 @@ use App\Models\SupplierHardwareMapping;
 use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class InventorySupplyTest extends TestCase
@@ -34,10 +36,11 @@ class InventorySupplyTest extends TestCase
 
     public function test_rbac_protects_inventory_routes_from_tech_and_customer(): void
     {
+        $financeStaff = User::where('email', 'finance@custompc.local')->firstOrFail();
+
         $routes = [
             route('erp.inventory.index'),
             route('erp.inventory.low-stock'),
-            route('erp.inventory.costing'),
             route('erp.products.index'),
             route('erp.suppliers.index'),
             route('erp.restock.index'),
@@ -50,6 +53,19 @@ class InventorySupplyTest extends TestCase
             $this->actingAs($this->warehouseStaff)->get($url)->assertStatus(200);
             $this->actingAs($this->admin)->get($url)->assertStatus(200);
         }
+
+        // Costing & valuation belongs to Finance & Admin only
+        $this->actingAs($this->warehouseStaff)->get(route('erp.inventory.costing'))->assertStatus(403);
+        $this->actingAs($financeStaff)->get(route('erp.inventory.costing'))->assertStatus(200);
+        $this->actingAs($this->admin)->get(route('erp.inventory.costing'))->assertStatus(200);
+
+        // Warehouse Inventory Status hides valuation figures; Admin sees them
+        $this->actingAs($this->warehouseStaff)->get(route('erp.inventory.index'))
+            ->assertOk()
+            ->assertDontSee('Total Inventory Valuation');
+        $this->actingAs($this->admin)->get(route('erp.inventory.index'))
+            ->assertOk()
+            ->assertSee('Total Inventory Valuation');
     }
 
     public function test_warehouse_staff_can_crud_hardware_product_with_compatibility_specs(): void
@@ -73,7 +89,7 @@ class InventorySupplyTest extends TestCase
 
         $response->assertRedirect(route('erp.products.index'));
 
-        $product = Product::where('name', 'MSI MAG B650 TOMAHAWK WIFI')->first();
+        $product = Product::where('name', 'MSI MAG B650 TOMAHAWK WIFI')->latest('id')->first();
         $this->assertNotNull($product);
         $this->assertSame('AM5', $product->socket_type);
         $this->assertSame('DDR5', $product->ram_type);
@@ -155,13 +171,14 @@ class InventorySupplyTest extends TestCase
 
     public function test_restock_po_lifecycle_and_idempotent_auto_sn_provisioning(): void
     {
-        $this->actingAs($this->warehouseStaff);
+        $financeStaff = User::where('email', 'finance@custompc.local')->firstOrFail();
 
         $supplier = Supplier::firstOrFail();
         $product = Product::firstOrFail();
         $initialSnCount = SerialNumber::where('product_id', $product->id)->count();
 
-        // 1. Create PO
+        // 1. Warehouse creates PO
+        $this->actingAs($this->warehouseStaff);
         $storeResponse = $this->post(route('erp.restock.store'), [
             'supplier_id'   => $supplier->id,
             'order_date'    => '2026-11-06',
@@ -181,13 +198,44 @@ class InventorySupplyTest extends TestCase
         $this->assertSame('Pending', $order->status);
         $this->assertEquals(930.00, (float) $order->total_amount);
 
-        // 2. Approve PO
+        // Warehouse can edit a Pending PO
+        $this->get(route('erp.restock.edit', $order))->assertOk();
+        $this->put(route('erp.restock.update', $order), [
+            'supplier_id'   => $supplier->id,
+            'order_date'    => '2026-11-06',
+            'expected_date' => '2026-11-10',
+            'notes'         => 'Updated quantity to 4',
+            'items'         => [
+                [
+                    'product_id' => $product->id,
+                    'quantity'   => 4,
+                    'unit_cost'  => 310.00,
+                ],
+            ],
+        ])->assertRedirect(route('erp.restock.show', $order));
+        $this->assertEquals(1240.00, (float) $order->fresh()->total_amount);
+
+        // Warehouse cannot approve its own PO (403)
+        $this->post(route('erp.restock.status', $order), [
+            'status' => 'Approved',
+        ])->assertStatus(403);
+
+        // 2. Finance approves PO (Pending -> Approved)
+        $this->actingAs($financeStaff);
+        $this->get(route('erp.restock.create'))->assertStatus(403);
+        $this->get(route('erp.restock.edit', $order))->assertStatus(403);
         $this->post(route('erp.restock.status', $order), [
             'status' => 'Approved',
         ])->assertRedirect(route('erp.restock.show', $order));
         $this->assertSame('Approved', $order->fresh()->status);
 
-        // 3. Complete PO with auto_generate_sn = 1
+        // Finance cannot complete/receive stock (403)
+        $this->post(route('erp.restock.status', $order), [
+            'status' => 'Completed',
+        ])->assertStatus(403);
+
+        // 3. Warehouse completes Approved PO with auto_generate_sn = 1
+        $this->actingAs($this->warehouseStaff);
         $this->post(route('erp.restock.status', $order), [
             'status'           => 'Completed',
             'auto_generate_sn' => '1',
@@ -198,10 +246,10 @@ class InventorySupplyTest extends TestCase
         $this->assertNotNull($order->completed_at);
 
         $newSnCount = SerialNumber::where('product_id', $product->id)->count();
-        $this->assertSame($initialSnCount + 3, $newSnCount);
+        $this->assertSame($initialSnCount + 4, $newSnCount);
 
         $provisionedSns = SerialNumber::where('restock_order_id', $order->id)->get();
-        $this->assertCount(3, $provisionedSns);
+        $this->assertCount(4, $provisionedSns);
         foreach ($provisionedSns as $sn) {
             $this->assertSame(SerialNumber::STATUS_IN_STOCK, $sn->status);
             $this->assertEquals(310.00, (float) $sn->batch_cost);
@@ -213,7 +261,26 @@ class InventorySupplyTest extends TestCase
             'auto_generate_sn' => '1',
         ])->assertRedirect(route('erp.restock.show', $order));
 
-        $this->assertCount(3, SerialNumber::where('restock_order_id', $order->id)->get());
+        $this->assertCount(4, SerialNumber::where('restock_order_id', $order->id)->get());
+
+        // 5. Warehouse can still cancel an Approved PO
+        $this->post(route('erp.restock.store'), [
+            'supplier_id' => $supplier->id,
+            'order_date'  => '2026-11-07',
+            'items'       => [
+                ['product_id' => $product->id, 'quantity' => 1, 'unit_cost' => 300.00],
+            ],
+        ]);
+        $secondPo = RestockOrder::latest('id')->firstOrFail();
+
+        $this->actingAs($financeStaff)->post(route('erp.restock.status', $secondPo), [
+            'status' => 'Approved',
+        ])->assertRedirect(route('erp.restock.show', $secondPo));
+
+        $this->actingAs($this->warehouseStaff)->post(route('erp.restock.status', $secondPo), [
+            'status' => 'Cancelled',
+        ])->assertRedirect(route('erp.restock.show', $secondPo));
+        $this->assertSame('Cancelled', $secondPo->fresh()->status);
     }
 
     public function test_serial_number_bulk_registration_and_five_state_lifecycle(): void
@@ -283,5 +350,93 @@ class InventorySupplyTest extends TestCase
 
         // Confirm database still contains the serial number
         $this->assertDatabaseHas('serial_numbers', ['id' => $soldSn->id]);
+    }
+
+    public function test_product_defaults_to_no_image_and_supports_erp_photo_upload_replace_and_remove(): void
+    {
+        Storage::fake('public_uploads');
+        $this->actingAs($this->warehouseStaff);
+
+        $pngBytes = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
+
+        // 1. Default seeded products with no uploaded image fall back to NO IMAGE
+        $seeded = Product::firstOrFail();
+        $this->assertNull($seeded->image_url);
+        $this->assertStringEndsWith('/images/no-image.svg', $seeded->resolved_image_url);
+        $this->assertStringEndsWith('/images/no-image.svg', $seeded->toArray()['resolved_image_url']);
+
+        // 2. Create form exposes multipart image upload
+        $this->get(route('erp.products.create'))
+            ->assertOk()
+            ->assertSee('enctype="multipart/form-data"', false)
+            ->assertSee('name="image"', false);
+
+        // 3. Upload photo when creating a new component
+        $firstUpload = UploadedFile::fake()->createWithContent('rtx4080.png', $pngBytes);
+        $this->post(route('erp.products.store'), [
+            'name'                => 'ASUS TUF RTX 4080 Super OC',
+            'category'            => 'GPU',
+            'brand'               => 'ASUS',
+            'tdp_wattage'         => 320,
+            'performance_score'   => 94,
+            'cost_price'          => 920.00,
+            'selling_price'       => 1099.00,
+            'warranty_months'     => 36,
+            'low_stock_threshold' => 3,
+            'image'               => $firstUpload,
+        ])->assertRedirect(route('erp.products.index'));
+
+        $product = Product::where('name', 'ASUS TUF RTX 4080 Super OC')->firstOrFail();
+        $this->assertNotNull($product->image_url);
+        $this->assertStringStartsWith('/uploads/products/', $product->image_url);
+
+        $firstRelative = substr($product->image_url, strlen('/uploads/'));
+        Storage::disk('public_uploads')->assertExists($firstRelative);
+
+        // 4. Edit form renders preview and remove option
+        $this->get(route('erp.products.edit', $product))
+            ->assertOk()
+            ->assertSee('enctype="multipart/form-data"', false)
+            ->assertSee('name="remove_image"', false)
+            ->assertSee($product->resolved_image_url, false);
+
+        // 5. Replace photo on edit -> removes old file and stores new file
+        $secondUpload = UploadedFile::fake()->createWithContent('rtx4080-v2.png', $pngBytes);
+        $this->put(route('erp.products.update', $product), [
+            'name'                => $product->name,
+            'category'            => $product->category,
+            'brand'               => $product->brand,
+            'tdp_wattage'         => $product->tdp_wattage,
+            'performance_score'   => $product->performance_score,
+            'cost_price'          => $product->cost_price,
+            'selling_price'       => $product->selling_price,
+            'warranty_months'     => $product->warranty_months,
+            'low_stock_threshold' => $product->low_stock_threshold,
+            'image'               => $secondUpload,
+        ])->assertRedirect(route('erp.products.index'));
+
+        $product->refresh();
+        $secondRelative = substr($product->image_url, strlen('/uploads/'));
+        Storage::disk('public_uploads')->assertMissing($firstRelative);
+        Storage::disk('public_uploads')->assertExists($secondRelative);
+
+        // 6. Remove photo on edit -> deletes file and reverts to NO IMAGE
+        $this->put(route('erp.products.update', $product), [
+            'name'                => $product->name,
+            'category'            => $product->category,
+            'brand'               => $product->brand,
+            'tdp_wattage'         => $product->tdp_wattage,
+            'performance_score'   => $product->performance_score,
+            'cost_price'          => $product->cost_price,
+            'selling_price'       => $product->selling_price,
+            'warranty_months'     => $product->warranty_months,
+            'low_stock_threshold' => $product->low_stock_threshold,
+            'remove_image'        => '1',
+        ])->assertRedirect(route('erp.products.index'));
+
+        $product->refresh();
+        Storage::disk('public_uploads')->assertMissing($secondRelative);
+        $this->assertNull($product->image_url);
+        $this->assertStringEndsWith('/images/no-image.svg', $product->resolved_image_url);
     }
 }

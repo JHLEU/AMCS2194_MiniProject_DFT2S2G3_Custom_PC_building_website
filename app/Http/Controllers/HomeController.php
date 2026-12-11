@@ -10,70 +10,126 @@ class HomeController extends Controller
 {
     public function index(): View
     {
-        $categories = Category::withCount('products')->get();
+        $categories = Category::withCount('products')->orderBy('id')->get();
+        $productsByName = Product::all()->keyBy('name');
 
-        // Curated featured PC configurations based on seeded products
-        $featuredBuilds = [
+        $prebuildCategories = [
+            'Gaming',
+            'Local LLM build',
+            'Video editing',
+            'Promotion build',
+        ];
+
+        $prebuildBlueprints = [
             [
-                'id'          => 'esports-starter',
-                'title'       => 'Esports Champion Build',
-                'tag'         => '1080p Competitive High FPS',
-                'specs_short' => 'AMD Ryzen 5 7600X • RTX 4070 • 32GB DDR5 • 1TB Gen4 NVMe',
-                'target_fps'  => '240+ FPS in CS2 & Valorant',
-                'price'       => 4684.00,
-                'cpu_name'    => 'Ryzen 5 7600X',
-                'gpu_name'    => 'RTX 4070 Dual OC',
-                'components'  => [2, 4, 6, 7, 8, 11, 12, 13], // product IDs
+                'id'         => 'gaming-esports',
+                'category'   => 'Gaming',
+                'title'      => 'Esports Champion Build',
+                'specs_short'=> 'Ryzen 7 7800X3D • RTX 4070 Super 12GB • 32GB DDR5 • 1TB NVMe',
+                'target_fps' => '240+ FPS 1080p/1440p Competitive Gaming',
+                'parts'      => [
+                    'AMD Ryzen 7 7800X3D',
+                    'NVIDIA GeForce RTX 4070 Super 12GB',
+                    'ASUS ROG STRIX B650-A GAMING WIFI',
+                    'Corsair Vengeance RGB 32GB (2x16GB)',
+                    'Kingston KC3000 1TB NVMe M.2 SSD',
+                    'Corsair RM850x 850W Fully Modular',
+                    'DeepCool LT720 360mm AIO Liquid Cooler',
+                    'NZXT H6 Flow RGB Dual-Chamber Case',
+                ],
             ],
             [
-                'id'          => '4k-enthusiast',
-                'title'       => 'Apex 4K Ultra Rig',
-                'tag'         => '4K Ray Tracing & VR Master',
-                'specs_short' => 'AMD Ryzen 7 7800X3D • RTX 4090 OC • 32GB DDR5 • 2TB Gen4 NVMe',
-                'target_fps'  => '120+ FPS in Cyberpunk 4K Ultra',
-                'price'       => 8899.00,
-                'cpu_name'    => 'Ryzen 7 7800X3D',
-                'gpu_name'    => 'RTX 4090 Rog Strix',
-                'components'  => [1, 3, 5, 7, 8, 11, 12, 13],
+                'id'         => 'local-llm-workstation',
+                'category'   => 'Local LLM build',
+                'title'      => 'Local LLM 24GB Inference Rig',
+                'specs_short'=> 'Ryzen 9 7950X3D • RTX 4090 24GB VRAM • 32GB DDR5 • 2TB Gen4 NVMe',
+                'target_fps' => '70B Quantized / 32B Local LLM Inference & Ollama',
+                'parts'      => [
+                    'AMD Ryzen 9 7950X3D',
+                    'ASUS ROG Strix GeForce RTX 4090 24GB',
+                    'ASUS TUF GAMING X670E-PLUS WIFI',
+                    'G.SKILL Trident Z5 RGB 32GB (2x16GB)',
+                    'Samsung 990 PRO 2TB NVMe SSD',
+                    'Seasonic FOCUS GX-1000 1000W 80+ Gold',
+                    'ARCTIC Liquid Freezer III 360 A-RGB',
+                    'Lian Li O11 Dynamic EVO Mid-Tower',
+                ],
             ],
             [
-                'id'          => 'creator-studio',
-                'title'       => 'Studio Pro Workstation',
-                'tag'         => '8K Video Editing & 3D Render',
-                'specs_short' => 'Intel Core i7-14700K • RTX 4080 Super • 64GB DDR5 • 2TB Gen4 NVMe',
-                'target_fps'  => 'Blender & Premiere Pro Realtime',
-                'price'       => 7499.00,
-                'cpu_name'    => 'Core i7-14700K',
-                'gpu_name'    => 'RTX 4080 Super',
-                'components'  => [1, 4, 6, 7, 8, 11, 12, 13],
+                'id'         => 'video-editing-studio',
+                'category'   => 'Video editing',
+                'title'      => 'Studio Pro Video Editing Rig',
+                'specs_short'=> 'Core i7-14700K • RTX 4070 Super • 32GB DDR5 • 2TB High-Speed NVMe',
+                'target_fps' => '4K/8K Premiere Pro, DaVinci Resolve & Blender',
+                'parts'      => [
+                    'Intel Core i7-14700K',
+                    'NVIDIA GeForce RTX 4070 Super 12GB',
+                    'ASUS ROG STRIX Z790-A GAMING WIFI',
+                    'G.SKILL Trident Z5 RGB 32GB (2x16GB)',
+                    'WD_BLACK SN850X 2TB NVMe M.2 SSD',
+                    'Corsair RM850x 850W Fully Modular',
+                    'DeepCool LT720 360mm AIO Liquid Cooler',
+                    'Lian Li O11 Dynamic EVO Mid-Tower',
+                ],
+            ],
+            [
+                'id'         => 'promotion-value-build',
+                'category'   => 'Promotion build',
+                'title'      => 'Starter Value Promotion Build',
+                'specs_short'=> 'Ryzen 5 5600X • RTX 4060 Ti 8GB • 16GB DDR4 • 1TB NVMe SSD',
+                'target_fps' => 'Best RM Value for 1080p High & Everyday Workloads',
+                'parts'      => [
+                    'AMD Ryzen 5 5600X',
+                    'MSI Gaming X Slim RTX 4060 Ti 8GB',
+                    'MSI B550M PRO-VDH WIFI',
+                    'Kingston Fury Beast 16GB (2x8GB) DDR4',
+                    'Kingston KC3000 1TB NVMe M.2 SSD',
+                    'Corsair CV550 550W 80+ Bronze PSU',
+                    'NZXT H6 Flow RGB Dual-Chamber Case',
+                ],
             ],
         ];
 
-        // Customer Reviews & Testimonials
-        $testimonials = [
+        $featuredBuilds = collect($prebuildBlueprints)->map(function (array $blueprint) use ($productsByName): array {
+            $matchedProducts = collect($blueprint['parts'])
+                ->map(fn (string $name) => $productsByName->get($name))
+                ->filter()
+                ->values();
+
+            return [
+                'id'          => $blueprint['id'],
+                'category'    => $blueprint['category'],
+                'title'       => $blueprint['title'],
+                'specs_short' => $blueprint['specs_short'],
+                'target_fps'  => $blueprint['target_fps'],
+                'price'       => (float) $matchedProducts->sum('selling_price'),
+                'components'  => $matchedProducts->pluck('id')->all(),
+            ];
+        })->all();
+
+        $servicesProvided = [
             [
-                'name'    => 'Marcus Tan',
-                'role'    => 'Esports Competitor',
-                'rating'  => 5,
-                'comment' => 'Custom PC arrived flawlessly packaged with immaculate cable management. Thermal benchmarks passed with zero throttling under 24-hour stress test. Top-tier service!',
-                'date'    => 'Reviewed on Google Maps (Kuala Lumpur)',
+                'title' => '24h thermal stress test',
+                'tag'   => 'Burn-in verification',
+                'desc'  => 'Every assembled PC completes a 24-hour CPU, GPU, and memory thermal stability run before dispatch.',
             ],
             [
-                'name'    => 'Sarah Lee',
-                'role'    => '3D Architectural Visualizer',
-                'rating'  => 5,
-                'comment' => 'The online compatibility engine prevented me from ordering the wrong RAM kit. Received tracking within 48 hours and the 2-year warranty gives complete peace of mind.',
-                'date'    => 'Reviewed on Google Maps (Petaling Jaya)',
+                'title' => 'Expert cable management',
+                'tag'   => 'Clean airflow routing',
+                'desc'  => 'Dedicated rear-channel routing, strain-relieved GPU power leads, and unobstructed front-to-back airflow.',
             ],
             [
-                'name'    => 'Ahmad Fauzi',
-                'role'    => 'Software Engineer & Gamer',
-                'rating'  => 5,
-                'comment' => 'Exceptional build quality. Cleanest cable routing I have seen in Malaysia. Their technician even provided benchmark charts in the delivery manifest.',
-                'date'    => 'Reviewed on Google Maps (Penang)',
+                'title' => 'Warranty',
+                'tag'   => '2-year coverage',
+                'desc'  => 'Serialized part tracking with 2-year assembly & diagnostic coverage plus direct RMA ticket support.',
             ],
         ];
 
-        return view('home', compact('categories', 'featuredBuilds', 'testimonials'));
+        return view('home', compact(
+            'categories',
+            'prebuildCategories',
+            'featuredBuilds',
+            'servicesProvided'
+        ));
     }
 }

@@ -22,9 +22,6 @@
                 <a href="{{ route('erp.dashboard') }}" class="{{ request()->routeIs('erp.dashboard') ? 'active' : '' }}">
                     <span>Dashboard</span>
                 </a>
-                <a href="{{ route('erp.compatibility.index') }}" class="{{ request()->routeIs('erp.compatibility.*') ? 'active' : '' }}">
-                    <span>Compatibility engine</span>
-                </a>
 
                 @if(Auth::user()->isAdmin() || Auth::user()->isWarehouse())
                     <div class="erp-nav-group-title">Supply Chain &amp; Warehouse</div>
@@ -37,9 +34,6 @@
                     <a href="{{ route('erp.inventory.low-stock') }}" class="{{ request()->routeIs('erp.inventory.low-stock') ? 'active' : '' }}">
                         <span>Low stock alerts</span>
                     </a>
-                    <a href="{{ route('erp.inventory.costing') }}" class="{{ request()->routeIs('erp.inventory.costing') ? 'active' : '' }}">
-                        <span>Costing &amp; valuation</span>
-                    </a>
                     <a href="{{ route('erp.suppliers.index') }}" class="{{ request()->routeIs('erp.suppliers.*') ? 'active' : '' }}">
                         <span>Suppliers &amp; mapping</span>
                     </a>
@@ -51,14 +45,26 @@
                     </a>
                 @endif
 
-                <div class="erp-nav-group-title">Fulfillment &amp; Finance</div>
-                <a href="{{ route('erp.orders.index') }}" class="{{ request()->routeIs('erp.orders.*') ? 'active' : '' }}">
-                    <span>Orders queue</span>
-                </a>
-                @if(Auth::user()->isAdmin())
+                @if(Auth::user()->isAdmin() || Auth::user()->isWarehouse() || Auth::user()->isTech())
+                    <div class="erp-nav-group-title">Fulfillment</div>
+                    <a href="{{ route('erp.orders.index') }}" class="{{ request()->routeIs('erp.orders.*') ? 'active' : '' }}">
+                        <span>Orders queue</span>
+                    </a>
+                @endif
+
+                @if(Auth::user()->isAdmin() || Auth::user()->isFinance())
+                    <div class="erp-nav-group-title">Finance &amp; Valuation</div>
                     <a href="{{ route('erp.finance.index') }}" class="{{ request()->routeIs('erp.finance.*') ? 'active' : '' }}">
                         <span>Financial ledger</span>
                     </a>
+                    <a href="{{ route('erp.inventory.costing') }}" class="{{ request()->routeIs('erp.inventory.costing') ? 'active' : '' }}">
+                        <span>Costing &amp; valuation</span>
+                    </a>
+                    @if(Auth::user()->isFinance())
+                        <a href="{{ route('erp.restock.index') }}" class="{{ request()->routeIs('erp.restock.*') ? 'active' : '' }}">
+                            <span>Restock purchase orders</span>
+                        </a>
+                    @endif
                 @endif
 
                 @if(Auth::user()->isAdmin() || Auth::user()->isTech())
@@ -109,7 +115,7 @@
                     <a href="{{ route('home') }}" class="btn btn-secondary btn-sm" target="_blank">
                         Storefront &rarr;
                     </a>
-                    <form action="{{ route('logout') }}" method="POST" style="display: inline; margin: 0;">
+                    <form action="{{ route('erp.logout') }}" method="POST" style="display: inline; margin: 0;">
                         @csrf
                         <button type="submit" class="btn btn-outline btn-sm" style="color: var(--danger);">
                             Sign out

@@ -30,6 +30,11 @@ class RoleAndUserSeeder extends Seeder
             ['permissions' => ['erp' => true, 'support' => true, 'rma' => true, 'schedules' => true]]
         );
 
+        $financeRole = Role::firstOrCreate(
+            ['name' => Role::ROLE_FINANCE],
+            ['permissions' => ['erp' => true, 'finance' => true, 'costing' => true, 'po_approval' => true]]
+        );
+
         $customerRole = Role::firstOrCreate(
             ['name' => Role::ROLE_CUSTOMER],
             ['permissions' => ['storefront' => true, 'builds' => true, 'orders' => true]]
@@ -78,6 +83,17 @@ class RoleAndUserSeeder extends Seeder
                 'username' => 'demo_customer',
                 'name' => 'Demo Customer',
                 'phone' => '+6017-5566778',
+                'password' => $defaultPassword,
+            ]
+        );
+
+        User::firstOrCreate(
+            ['email' => 'finance@custompc.local'],
+            [
+                'role_id' => $financeRole->id,
+                'username' => 'finance_staff',
+                'name' => 'Finance Controller',
+                'phone' => '+6014-2233445',
                 'password' => $defaultPassword,
             ]
         );

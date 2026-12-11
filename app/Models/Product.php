@@ -35,6 +35,12 @@ class Product extends Model
         'DDR5',
     ];
 
+    public const NO_IMAGE_PATH = 'images/no-image.svg';
+
+    protected $appends = [
+        'resolved_image_url',
+    ];
+
     protected $fillable = [
         'name',
         'category',
@@ -143,5 +149,23 @@ class Product extends Model
             ?? $this->serialNumbers()->where('status', SerialNumber::STATUS_IN_STOCK)->count();
 
         return max(0, (int) $this->low_stock_threshold - (int) $inStock);
+    }
+
+    /**
+     * Resolve product image URL or fallback to the 'NO IMAGE' placeholder.
+     */
+    public function getResolvedImageUrlAttribute(): string
+    {
+        $raw = trim((string) ($this->image_url ?? ''));
+
+        if ($raw === '') {
+            return asset(self::NO_IMAGE_PATH);
+        }
+
+        if (str_starts_with($raw, 'http://') || str_starts_with($raw, 'https://')) {
+            return $raw;
+        }
+
+        return asset(ltrim($raw, '/'));
     }
 }

@@ -16,7 +16,7 @@
         </div>
     @endif
 
-    <form action="{{ route('erp.products.update', $product) }}" method="POST" style="margin-top: 20px;">
+    <form action="{{ route('erp.products.update', $product) }}" method="POST" enctype="multipart/form-data" style="margin-top: 20px;">
         @csrf
         @method('PUT')
 
@@ -101,6 +101,23 @@
             <div class="form-group">
                 <label class="form-label">Standard Selling Price (RM) *</label>
                 <input type="number" step="0.01" name="selling_price" class="form-input" value="{{ old('selling_price', $product->selling_price) }}" min="0" required>
+            </div>
+
+            <div class="form-group" style="grid-column: 1 / -1;">
+                <label class="form-label">Component Photo (Optional)</label>
+                <div style="display: flex; align-items: center; gap: 16px; flex-wrap: wrap;">
+                    <img src="{{ $product->resolved_image_url }}" alt="{{ $product->name }}" style="width: 96px; height: 72px; object-fit: cover; border-radius: var(--radius-sm); border: 1px solid var(--border-color); background: var(--bg-deep);">
+                    <div style="flex: 1; min-width: 240px;">
+                        <input type="file" name="image" class="form-input" accept=".jpg,.jpeg,.png,.webp,.svg">
+                        <small style="color: var(--text-muted); font-size: 0.78rem; display: block; margin-top: 4px;">Accepted: JPG, PNG, WebP, SVG (max 4MB). Uploading a new file replaces the current photo.</small>
+                        @if($product->image_url)
+                            <label style="display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 0.8125rem; color: var(--danger); cursor: pointer;">
+                                <input type="checkbox" name="remove_image" value="1">
+                                Remove current photo (revert to 'NO IMAGE' placeholder)
+                            </label>
+                        @endif
+                    </div>
+                </div>
             </div>
 
             <div class="form-group" style="grid-column: 1 / -1;">

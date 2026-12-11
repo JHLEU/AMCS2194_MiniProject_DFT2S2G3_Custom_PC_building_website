@@ -21,16 +21,18 @@
 }
 
 .home-intro h1 {
-    max-width: 14ch;
-    font-size: clamp(2.25rem, 4.6vw, 4.5rem);
+    max-width: 20ch;
+    font-size: var(--type-hero, clamp(2rem, 3.2vw, 2.875rem));
     font-weight: 600;
-    line-height: 1.04;
-    letter-spacing: -.04em;
+    line-height: 1.12;
+    letter-spacing: -0.025em;
+    color: var(--text-primary);
 }
 
 .home-intro > p {
-    max-width: 43ch;
-    margin-top: 24px;
+    max-width: 48ch;
+    margin-top: 18px;
+    font-size: var(--type-body, 0.9375rem);
     color: var(--text-secondary);
     line-height: 1.65;
 }
@@ -132,9 +134,11 @@
 }
 
 .gopc-home h2 {
-    font-size: clamp(1.5rem, 3vw, 2rem);
+    font-size: var(--type-section-title, clamp(1.25rem, 1.8vw, 1.5625rem));
     font-weight: 600;
-    line-height: 1.2;
+    line-height: 1.25;
+    letter-spacing: -0.015em;
+    color: var(--text-primary);
 }
 
 .home-build-grid,
@@ -159,14 +163,34 @@
 }
 
 .home-build h3 {
-    font-size: 1.125rem;
+    font-size: var(--type-card-title, 1.0625rem);
     font-weight: 600;
+    line-height: 1.35;
+    color: var(--text-primary);
 }
 
 .home-build p,
 .home-consult p {
+    font-size: var(--type-body, 0.9375rem);
     color: var(--text-secondary);
-    line-height: 1.55;
+    line-height: 1.6;
+}
+
+.prebuild-tabs {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 20px;
+}
+
+.services-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+    gap: 16px;
+}
+
+.service-card {
+    border-top: 2px solid var(--primary);
 }
 
 .home-target {

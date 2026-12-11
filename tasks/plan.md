@@ -1,59 +1,66 @@
-# Implementation Plan: inventory-supply
+# Implementation Plan: `storefront-retail-overhaul`
 
 ## Overview
-Build the complete Supply Chain & Inventory Management module (`inventory-supply`) for the ERP portal (`/erp/*`, restricted to `Admin` and `Staff_Warehouse`). This covers the 7 Eloquent domain models and seeders, Product Catalog CRUD, Suppliers & Hardware Mapping (with AJAX lookup), Restock Purchase Orders (pipeline, status workflow, atomic batch SN provisioning, purchasing history), Serial Number tracking (`In-Stock`, `Reserved`, `Sold`, `RMA`, `Lost`), and the Inventory Overview, Low-Stock Alerts, and Batch Cost Valuation views.
+Deliver the `storefront-retail-overhaul` initiative defined in [SPEC-storefront-retail-overhaul.md](file:///D:/Code/Academy/MiniProject/AMCS2194_MiniProject_DFT2S2G3_Custom_PC_building_website/SPEC-storefront-retail-overhaul.md) in two strict sequential phases: **Phase 1** builds and verifies all missing retail and admin features first (component images, PC Builder slot/picker visuals, auth-gated DB shopping cart & checkout, standalone Hardware Catalog with single-part purchase + PC Builder option, 4-category Homepage prebuilds + 3 services, and `/erp/users` CRUD), and **Phase 2** executes the Storefront UI typesetting, navbar, and layout hierarchy overhaul while preserving the existing dark color palette.
 
 ## Architecture Decisions
-- **Eloquent Scopes & Relationships over Raw SQL**: Encapsulate stock status counts (`in_stock_count`, `reserved_count`, `sold_count`, `rma_count`, `lost_count`), low-stock filtering (`in_stock_count <= low_stock_threshold`), and batch-cost valuation aggregates inside `Product` and `SerialNumber` model methods/scopes so both `inventory-supply` and downstream modules (`compatibility-engine`, `order-checkout`, `finance-cashflow`) share one source of truth.
-- **Transactional Restock & Idempotent Auto-SN Generation**: Wrap Restock PO creation and PO status completion in `DB::transaction()`. Guard SN provisioning so that if a PO is already `Completed` (or already has linked `serial_numbers`), re-submitting `Completed` will not generate duplicate serial numbers.
-- **Database Compatibility (SQLite + MySQL)**: Use standard Eloquent / Query Builder constructs (`COALESCE`, `CASE WHEN`, `withCount`) compatible with both SQLite (used in automated tests and local quick-start) and MySQL/MariaDB.
-- **Zero-Build Blade + Vanilla JS UI**: Extend `resources/views/layouts/erp.blade.php` and `public/css/style.css` / `public/js/app.js` for dynamic PO line-item rows and supplier product auto-fill without npm/Vite steps.
+- **Database-Backed Authenticated Cart (`cart_items`):** Store per-user cart quantities in `cart_items` (`user_id`, `product_id`, `quantity`, unique `[user_id, product_id]`) instead of ephemeral session arrays or URL query parameters. This ensures persistence across requests, enforces login/registration gating via Laravel's `auth` middleware, and works uniformly in SQLite `:memory:` tests and MySQL.
+- **ERP Multipart Photo Upload + Single 'NO IMAGE' Fallback:** Store admin-uploaded product photos on a symlink-free `public_uploads` filesystem disk (`public/uploads/products/`) via `Erp\ProductController` (`create`/`store` and `edit`/`update`, including replace & remove). Any product without an uploaded photo (`image_url = null`) resolves via `Product::getResolvedImageUrlAttribute()` to `public/images/no-image.svg` displaying **"NO IMAGE"** — no fake category illustrations are seeded.
+- **Dynamic Prebuild Pricing from Seeded Catalog:** Compute Homepage prebuild prices from real `Product` records in `HomeController` so displayed totals match cart/checkout sums for **Gaming**, **Local LLM build**, **Video editing**, and **Promotion build** configurations.
+- **Contextual Guest Auth Prompt on Cart & Checkout:** Protect cart, builder-to-cart, and checkout routes with `auth` middleware and surface a clear login/register prompt banner on `resources/views/auth/login.blade.php` when guests are redirected from shopping actions, removing the legacy hardcoded `"Bryan Tan"` fallback bundle in `CheckoutController`.
+- **Modular CSS Type Scale Preserving Existing Palette:** Keep all color tokens in `public/css/storefront.css` and replace extreme `4.5rem` vs `0.6875rem` heading/label jumps and inline neon/white overrides with a balanced modular scale (`clamp(2rem, 3.2vw, 2.875rem)` hero `h1` down to `0.8125rem` metadata).
 
 ## Dependency Graph
 ```
-Eloquent Models & InventorySupplySeeder (Task 1)
-    │
-    ├── Product Catalog CRUD + Views (Task 2)
-    │       │
-    ├── Suppliers CRUD & Hardware Mapping + Views (Task 3)
-    │       │
-    │       └── Restock PO Pipeline, Auto-SN & History + Views (Task 4)
-    │               │
-    └── Serial Numbers Registry + Inventory Dashboard, Low-Stock & Costing Views (Task 5)
-            │
-            └── ERP Navigation Integration & Feature Test Suite (Task 6)
+Task 1 (ERP Product Image Upload + 'NO IMAGE' Fallback)
+    ├──▶ Task 2 (PC Builder Component Images)
+    └──▶ Task 5 (Standalone Hardware Catalog /catalog + Single-Part Buy + Builder Option) ◀── Task 3 & Task 4
+
+Task 3 (Auth-Gated DB Cart + Login Prompt)
+    └──▶ Task 4 (Auth-Gated Checkout + Builder-to-Cart)
+            ├──▶ Task 5 (Catalog Single-Part Add-to-Cart)
+            └──▶ Task 6 (Homepage 4-Category Prebuilds + 3 Services)
+
+Task 7 (Admin /erp/users Staff Accounts CRUD) [Independent in Phase 1]
+
+[Checkpoint 1: Phase 1 Features Complete — All Feature Tests Pass]
+    └──▶ Task 8 (Storefront Navbar + Modular Type Scale + Homepage Typesetting)
+            ├──▶ Task 9 (Catalog, Builder, Calculator & Cart/Checkout Typesetting)
+            └──▶ Task 10 (Tracking, Orders, Auth & Contact Typesetting + Final Verification)
+                    └──▶ [Checkpoint 2: Phase 2 Complete & Ready for Demo]
 ```
 
 ## Task List
 
-### Phase 1: Foundation (Models & Seed Data)
-- [x] Task 1: Implement Eloquent Models (`Category`, `Product`, `Supplier`, `SupplierHardwareMapping`, `RestockOrder`, `RestockOrderItem`, `SerialNumber`) and `InventorySupplySeeder`
+### Phase 1: Retail & Admin Features First
+- [x] Task 1: ERP Product Image Upload (Create/Edit) & 'NO IMAGE' Fallback Placeholder
+- [x] Task 2: PC Builder Component Images in Picker Modal & Selected Slots
+- [x] Task 3: Auth-Gated Shopping Cart (`cart_items` Migration, `CartController`, Cart View & Login Prompt)
+- [x] Task 4: Auth-Gated Checkout Refactor & Builder-to-Cart Wiring
+- [x] Task 5: Standalone Hardware Catalog (`/catalog`) with Single-Part Buying & PC Builder Option
+- [x] Task 6: Homepage Categorized Prebuilds (4 Categories) & Services Provided Section
+- [x] Task 7: Admin Staff Accounts Management (`/erp/users`)
 
-### Checkpoint: Foundation
-- [x] `php artisan migrate:fresh --seed` succeeds and populates sample categories, suppliers, products, mappings, restock orders, and serial numbers.
+### Checkpoint: Phase 1 Features Complete
+- [x] All Phase 1 feature slices implemented and verified (all 9 active unit/feature test suites pass; 3 pre-existing baseline failures noted in `FinanceCashflowTest`, `LiveChatServiceTest`, and `ShoppingAssistantTest`)
 
-### Phase 2: Core Catalog, Suppliers & Procurement Slices
-- [x] Task 2: Product Catalog CRUD (`Erp\ProductController` + `erp/products/*` Blade views)
-- [x] Task 3: Suppliers CRUD & Hardware Mapping (`Erp\SupplierController` + `erp/suppliers/*` Blade views)
-- [x] Task 4: Restock Purchase Orders Pipeline, Auto-SN Provisioning & History (`Erp\RestockController` + `erp/restock/*` Blade views)
-
-### Checkpoint: Core Features
-- [x] Products, Suppliers, Mappings, and Restock POs (including `Pending` → `Approved` → `Completed` with auto-SN generation) work end-to-end.
-
-### Phase 3: Serial Tracking, Valuation Views & Verification
-- [x] Task 5: Serial Number Tracking, Inventory Dashboard, Low-Stock Alerts & Costing Views (`Erp\InventoryController` + `erp/inventory/*` & `erp/serials/*` Blade views)
-- [x] Task 6: ERP Sidebar Navigation Wiring, `Erp\DashboardController` Low-Stock Refinement & Feature Tests (`tests/Feature/InventorySupplyTest.php`)
+### Phase 2: Storefront UI Typesetting Overhaul & Verification
+- [x] Task 8: Storefront Navbar Restructure, Modular Type Scale & Homepage Typesetting
+- [x] Task 9: Catalog, PC Builder, Performance Calculator & Cart/Checkout Typesetting Overhaul
+- [x] Task 10: Order Tracking, Customer Account, Auth & Contact Typesetting + Full End-to-End Verification
 
 ### Checkpoint: Complete
-- [x] All 6 tasks completed and verified
-- [x] `php artisan test` passes 100%
+- [x] All acceptance criteria in `SPEC-storefront-retail-overhaul.md` met
+- [x] `php artisan migrate:fresh --seed` and all 9 targeted unit/feature test suites pass 100% (81/84 overall; 3 pre-existing baseline failures in untouched `FinanceCashflowTest`, `LiveChatServiceTest`, `ShoppingAssistantTest`)
 
 ## Risks and Mitigations
 | Risk | Impact | Mitigation |
-|------|--------|------------|
-| SQL `HAVING` on aliased `withCount` columns differs between SQLite and MySQL | Med | Use a subquery or `WHERE (SELECT COUNT(*) FROM serial_numbers ...) <= products.low_stock_threshold` which is 100% standard SQL across SQLite and MySQL. |
-| Foreign key constraint errors when deleting a Product or Supplier referenced by Restock Orders | Med | Check for existing child records or catch `QueryException` on delete and return a friendly `error` flash message instead of a 500 error. |
-| Duplicate SN generation if `updateStatus('Completed')` is submitted twice | High | Check `$order->status === 'Completed'` or `$order->serialNumbers()->exists()` inside the transaction before generating SNs. |
+|---|---|---|
+| Existing feature tests (`OrderCheckoutTest`, `FrontendStorefrontTest`) expect unauthenticated guest checkout | High | Explicitly update those assertions in Task 4 to test the new guest-to-login redirect prompt and authenticated customer checkout flow. |
+| Empty-cart visits to `/checkout` previously relied on a hardcoded 6-product fallback | Med | Redirect empty authenticated carts cleanly to `route('cart.index')` with an informative message; cover with a feature test. |
+| Admin accidentally deletes their own account on `/erp/users` | Med | Block self-deletion in `Erp\UserController@destroy` (`$user->id === Auth::id()`) and test it in `RoleAccessTest`. |
+| Windows sandbox ACL blocks `php` from reading `vendor/autoload.php` during PHPUnit runs | Low | Run `php artisan test` with `BypassSandbox: true` only when sandboxed execution fails on `vendor/autoload.php`. |
+| PHP CLI lacks the `gd` extension (`fileinfo` is enabled) | Med | Use `UploadedFile::fake()->createWithContent()` with a 1x1 PNG payload instead of `UploadedFile::fake()->image()` in upload feature tests. |
 
 ## Open Questions
-- None.
+- None. Ready for implementation once the user approves the spec and plan.

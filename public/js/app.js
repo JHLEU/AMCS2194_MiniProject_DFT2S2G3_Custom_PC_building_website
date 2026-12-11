@@ -86,6 +86,13 @@ $(function () {
             });
     }
 
+    function recalcRestockRow($row) {
+        const q = parseInt($row.find('.item-qty').val(), 10) || 0;
+        const c = parseFloat($row.find('.item-cost').val()) || 0;
+        $row.find('.item-subtotal-input').val((q * c).toFixed(2));
+        updateGrandTotal();
+    }
+
     function appendRestockRow(preselectedProductId) {
         const rowIndex = $restockItemsContainer.children().length;
 
@@ -124,44 +131,43 @@ $(function () {
         $restockItemsContainer.append($row);
 
         const $prodSelect = $row.find('.product-select');
-        const $qty = $row.find('.item-qty');
-        const $cost = $row.find('.item-cost');
-        const $subtotal = $row.find('.item-subtotal-input');
-
-        function applyAgreedPrice() {
+        if ($prodSelect.val()) {
             const agreed = $prodSelect.find('option:selected').data('price');
             if (agreed !== undefined && agreed !== '') {
-                $cost.val(parseFloat(agreed).toFixed(2));
+                $row.find('.item-cost').val(parseFloat(agreed).toFixed(2));
             }
         }
+        recalcRestockRow($row);
+    }
 
-        function recalcRow() {
-            const q = parseInt($qty.val(), 10) || 0;
-            const c = parseFloat($cost.val()) || 0;
-            $subtotal.val((q * c).toFixed(2));
-            updateGrandTotal();
-        }
-
-        $prodSelect.on('change', function () {
-            applyAgreedPrice();
-            recalcRow();
-        });
-        $qty.add($cost).on('input', recalcRow);
-        $row.find('.remove-row-btn').on('click', function () {
-            $row.remove();
-            updateGrandTotal();
+    if ($restockItemsContainer.length) {
+        $restockItemsContainer.on('change', '.product-select', function () {
+            const $row = $(this).closest('tr');
+            const agreed = $(this).find('option:selected').data('price');
+            if (agreed !== undefined && agreed !== '') {
+                $row.find('.item-cost').val(parseFloat(agreed).toFixed(2));
+            }
+            recalcRestockRow($row);
         });
 
-        if ($prodSelect.val()) {
-            applyAgreedPrice();
-        }
-        recalcRow();
+        $restockItemsContainer.on('input', '.item-qty, .item-cost', function () {
+            recalcRestockRow($(this).closest('tr'));
+        });
+
+        $restockItemsContainer.on('click', '.remove-row-btn', function () {
+            $(this).closest('tr').remove();
+            updateGrandTotal();
+        });
     }
 
     if ($restockSupplierSelect.length && $restockItemsContainer.length) {
         const preselectedProd = parseInt($restockForm.data('preselected-product') || 0, 10);
         loadSupplierProducts($restockSupplierSelect.val()).always(function () {
-            appendRestockRow(preselectedProd);
+            if ($restockItemsContainer.children().length === 0) {
+                appendRestockRow(preselectedProd);
+            } else {
+                updateGrandTotal();
+            }
         });
 
         $restockSupplierSelect.on('change', function () {
@@ -188,152 +194,4 @@ $(function () {
             $('#mapping-price-input').val(parseFloat(defaultCost).toFixed(2));
         }
     });
-
-    // 7. ERP Compatibility & Performance Test Bench (live AJAX re-evaluation)
-    const $compatForm = $('#compatibilityForm');
-
-    if ($compatForm.length) {
-        const evaluateUrl = $compatForm.data('evaluate-url');
-        let pendingRequest = 0;
-
-        function renderStatus(status) {
-            const map = {
-                compatible: ['var(--success)', '✔ Compatible'],
-                warning: ['var(--warning)', '⚠ Compatible (Warnings)'],
-                incompatible: ['var(--danger)', '✖ Conflict Detected']
-            };
-            const [color, label] = map[status] || map.incompatible;
-            $('#compatStatusVal').html(
-                `<div class="stat-val" style="color: ${color}; font-size: 1.35rem;">${label}</div>`
-            );
-        }
-
-        function renderPricing(pricing) {
-            $('#liveTotalPrice').text('RM ' + formatMoney(pricing.estimated_total_price));
-            $('#livePriceInfo').html(
-                `${pricing.component_count} components &bull; ${pricing.all_in_stock ? 'All In-Stock' : 'Stock Deficit'}`
-            );
-        }
-
-        function renderIssues(errors, warnings) {
-            let html = '';
-
-            if (!errors.length && !warnings.length) {
-                html += `<div class="alert alert-success" style="margin-bottom: 16px;">
-                    <strong>✔ All Hardware Compatibility Checks Passed!</strong><br>
-                    CPU socket type matches Motherboard socket type, and RAM generation (DDR4/DDR5) is compatible.
-                </div>`;
-            }
-
-            if (errors.length) {
-                html += `<div style="margin-bottom: 16px;">
-                    <div style="font-size: 0.85rem; font-weight: 700; color: var(--danger); margin-bottom: 8px; text-transform: uppercase;">
-                        ❌ Critical Compatibility Conflicts (${errors.length})
-                    </div>`;
-                $.each(errors, function (_, e) {
-                    html += `<div class="alert alert-danger" style="margin-bottom: 8px;"><strong>[${esc(e.code)}]</strong> ${esc(e.message)}</div>`;
-                });
-                html += '</div>';
-            }
-
-            if (warnings.length) {
-                html += `<div style="margin-bottom: 16px;">
-                    <div style="font-size: 0.85rem; font-weight: 700; color: var(--warning); margin-bottom: 8px; text-transform: uppercase;">
-                        ⚠️ Advisory Warnings (${warnings.length})
-                    </div>`;
-                $.each(warnings, function (_, w) {
-                    html += `<div class="alert" style="background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.35); color: #fcd34d; margin-bottom: 8px; padding: 12px; border-radius: 8px;"><strong>[${esc(w.code)}]</strong> ${esc(w.message)}</div>`;
-                });
-                html += '</div>';
-            }
-
-            $('#compatIssues').html(html);
-        }
-
-        function renderComponents(components) {
-            const rows = $.map(components, function (part) {
-                let compat = '';
-                if (part.socket_type) compat += `<span class="badge badge-secondary">${esc(part.socket_type)}</span> `;
-                if (part.ram_type) compat += `<span class="badge badge-primary">${esc(part.ram_type)}</span>`;
-                if (!compat) compat = '<span style="color: var(--text-muted);">—</span>';
-
-                const scoreHtml = (part.performance_score && part.performance_score > 0)
-                    ? `<strong style="color: var(--success);">${part.performance_score} / 100</strong>`
-                    : '<span style="color: var(--text-muted);">—</span>';
-
-                const stock = part.in_stock_count > 0
-                    ? `<span class="badge badge-success">${part.in_stock_count} In-Stock</span>`
-                    : '<span class="badge badge-danger">Out of Stock</span>';
-
-                return `<tr>
-                    <td><span class="badge badge-info">${esc(part.category)}</span></td>
-                    <td style="font-weight: 600;">${esc(part.name)}</td>
-                    <td>${compat}</td>
-                    <td>${scoreHtml}</td>
-                    <td>${stock}</td>
-                    <td>RM ${formatMoney(part.selling_price)}</td>
-                </tr>`;
-            });
-            $('#compatComponentsBody').html(rows.join(''));
-        }
-
-        function renderPerformance(report) {
-            if (!report) return;
-
-            $('#liveOverallScore').text((report.overall_score || 0) + ' / 100');
-            $('#liveVerdictInfo').text(report.verdict || '');
-            $('#bnCpuScore').text((report.cpu_processing_power || 0) + ' / 100');
-            $('#bnCpuName').text(report.cpu_name || '—');
-            $('#bnGpuScore').text((report.gpu_performance || 0) + ' / 100');
-            $('#bnGpuName').text(report.gpu_name || '—');
-            $('#bnRamScore').text((report.memory || 0) + ' / 100');
-            $('#bnRamName').text(report.ram_name || '—');
-            $('#bnStorageScore').text((report.storage || 0) + ' / 100');
-            $('#bnStorageName').text(report.storage_name || '—');
-            $('#bnAdvice').text(report.advice || '');
-        }
-
-        function runEvaluation() {
-            const requestId = ++pendingRequest;
-            const productIds = [];
-            $compatForm.find('.component-selector').each(function () {
-                if ($(this).val()) productIds.push(parseInt($(this).val(), 10));
-            });
-
-            history.replaceState(null, '', '?' + $compatForm.serialize());
-            $('#compatLoading').show();
-
-            $.ajax({
-                url: evaluateUrl,
-                method: 'POST',
-                contentType: 'application/json',
-                dataType: 'json',
-                data: JSON.stringify({ product_ids: productIds })
-            })
-                .done(function (evaluation) {
-                    if (requestId !== pendingRequest) return;
-
-                    renderStatus(evaluation.status);
-                    renderPricing(evaluation.pricing);
-                    renderIssues(evaluation.errors, evaluation.warnings);
-                    renderComponents(evaluation.components);
-                    renderPerformance(evaluation.performance);
-                })
-                .fail(function () {
-                    if (requestId !== pendingRequest) return;
-                    $('#compatIssues').html(
-                        '<div class="alert alert-danger" style="margin-bottom: 16px;">Could not reach the compatibility engine. Please try again.</div>'
-                    );
-                })
-                .always(function () {
-                    if (requestId === pendingRequest) $('#compatLoading').hide();
-                });
-        }
-
-        $compatForm.on('change', 'select', runEvaluation);
-        $compatForm.on('submit', function (e) {
-            e.preventDefault();
-            runEvaluation();
-        });
-    }
 });

@@ -196,9 +196,9 @@ class WarrantyTechSupportTest extends TestCase
         ];
 
         foreach ($routes as $url) {
-            // Guest redirected
+            // Guest gets stealth 404
             Auth::logout();
-            $this->get($url)->assertRedirect(route('login'));
+            $this->get($url)->assertNotFound();
 
             // Customer forbidden
             $this->actingAs($this->customer)->get($url)->assertStatus(403);

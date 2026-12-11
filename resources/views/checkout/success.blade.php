@@ -51,7 +51,7 @@
             </div>
             <div>
                 <span style="color: var(--text-muted); display: block; margin-bottom: 2px;">Logistics Carrier:</span>
-                <div style="font-weight: 600; color: #fff;">{{ $order->carrier ?? 'J&T Express Cargo' }}</div>
+                <div style="font-weight: 600; color: #fff;">{{ $order->carrier ?? 'Pending Assignment' }}</div>
             </div>
             <div>
                 <span style="color: var(--text-muted); display: block; margin-bottom: 2px;">Delivery Destination:</span>

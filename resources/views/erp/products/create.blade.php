@@ -16,7 +16,7 @@
         </div>
     @endif
 
-    <form action="{{ route('erp.products.store') }}" method="POST" style="margin-top: 20px;">
+    <form action="{{ route('erp.products.store') }}" method="POST" enctype="multipart/form-data" style="margin-top: 20px;">
         @csrf
         <div class="form-grid">
             <div class="form-group" style="grid-column: 1 / -1;">
@@ -99,6 +99,12 @@
             <div class="form-group">
                 <label class="form-label">Standard Selling Price (RM) *</label>
                 <input type="number" step="0.01" name="selling_price" class="form-input" value="{{ old('selling_price') }}" placeholder="0.00" min="0" required>
+            </div>
+
+            <div class="form-group" style="grid-column: 1 / -1;">
+                <label class="form-label">Component Photo (Optional)</label>
+                <input type="file" name="image" class="form-input" accept=".jpg,.jpeg,.png,.webp,.svg">
+                <small style="color: var(--text-muted); font-size: 0.78rem;">Accepted: JPG, PNG, WebP, SVG (max 4MB). Leave empty to display the 'NO IMAGE' placeholder on the storefront.</small>
             </div>
 
             <div class="form-group" style="grid-column: 1 / -1;">

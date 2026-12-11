@@ -196,7 +196,7 @@ class LiveChatServiceTest extends TestCase
 
         // Guest access
         $this->get(route('erp.chat.index'))
-            ->assertRedirect(route('login'));
+            ->assertNotFound();
 
         // Customer access
         $this->actingAs($this->customer)

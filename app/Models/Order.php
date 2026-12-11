@@ -10,19 +10,21 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Order extends Model
 {
-    public const STATUS_PENDING    = 'Pending';
-    public const STATUS_PAID       = 'Paid';
-    public const STATUS_ASSEMBLING = 'Assembling';
-    public const STATUS_TESTING    = 'Testing';
-    public const STATUS_SHIPPED    = 'Shipped';
-    public const STATUS_COMPLETED  = 'Completed';
-    public const STATUS_CANCELLED  = 'Cancelled';
+    public const STATUS_PENDING       = 'Pending';
+    public const STATUS_PAID          = 'Paid';
+    public const STATUS_ASSEMBLING    = 'Assembling';
+    public const STATUS_TESTING       = 'Testing';
+    public const STATUS_READY_TO_SHIP = 'Ready to Ship';
+    public const STATUS_SHIPPED       = 'Shipped';
+    public const STATUS_COMPLETED     = 'Completed';
+    public const STATUS_CANCELLED     = 'Cancelled';
 
     public const STATUSES = [
         self::STATUS_PENDING,
         self::STATUS_PAID,
         self::STATUS_ASSEMBLING,
         self::STATUS_TESTING,
+        self::STATUS_READY_TO_SHIP,
         self::STATUS_SHIPPED,
         self::STATUS_COMPLETED,
         self::STATUS_CANCELLED,
@@ -32,6 +34,7 @@ class Order extends Model
         self::STATUS_PAID,
         self::STATUS_ASSEMBLING,
         self::STATUS_TESTING,
+        self::STATUS_READY_TO_SHIP,
         self::STATUS_SHIPPED,
     ];
 
@@ -129,13 +132,14 @@ class Order extends Model
     public function getStatusBadgeClassAttribute(): string
     {
         return match ($this->order_status) {
-            self::STATUS_PAID       => 'badge-paid',
-            self::STATUS_ASSEMBLING => 'badge-assembling',
-            self::STATUS_TESTING    => 'badge-testing',
-            self::STATUS_SHIPPED    => 'badge-shipped',
-            self::STATUS_COMPLETED  => 'badge-completed',
-            self::STATUS_CANCELLED  => 'badge-cancelled',
-            default                 => 'badge-secondary',
+            self::STATUS_PAID          => 'badge-primary',
+            self::STATUS_ASSEMBLING    => 'badge-warning',
+            self::STATUS_TESTING       => 'badge-info',
+            self::STATUS_READY_TO_SHIP => 'badge-info',
+            self::STATUS_SHIPPED       => 'badge-success',
+            self::STATUS_COMPLETED     => 'badge-instock',
+            self::STATUS_CANCELLED     => 'badge-danger',
+            default                    => 'badge-neutral',
         };
     }
 }

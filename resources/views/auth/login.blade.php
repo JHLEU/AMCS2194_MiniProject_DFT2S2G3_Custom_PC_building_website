@@ -9,10 +9,19 @@
             <h1 class="storefront-title">
                 Sign in
             </h1>
-            <p style="color: var(--text-muted); font-size: 0.8125rem; margin: 0;">
-                Access customer order tracking or staff operations portal
+            <p class="section-subcopy" style="margin: 4px auto 0; font-size: 0.875rem;">
+                Sign in to manage your shopping cart, builds, and order tracking
             </p>
         </div>
+
+        @if(session('auth_prompt'))
+            <div class="alert alert-info" style="margin-bottom: 16px;">
+                {{ session('auth_prompt') }}
+                <div style="margin-top: 8px;">
+                    <a href="{{ route('register') }}" style="color: var(--primary); font-weight: 600; text-decoration: underline;">Create a new account &rarr;</a>
+                </div>
+            </div>
+        @endif
 
         @if($errors->any())
             <div class="alert alert-danger" style="margin-bottom: 16px;">
@@ -36,9 +45,6 @@
                 <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; color: var(--text-secondary);">
                     <input type="checkbox" name="remember" value="1" style="accent-color: var(--primary);"> Remember session
                 </label>
-                @env(['local', 'testing'])
-                    <span class="font-mono" style="color: var(--text-muted); font-size: 0.75rem;">pw: password123</span>
-                @endenv
             </div>
 
             <button type="submit" class="btn btn-primary" style="width: 100%; padding: 11px;">
@@ -49,20 +55,6 @@
         <div style="text-align: center; margin-top: 20px; font-size: 0.8125rem; color: var(--text-muted); border-top: 1px solid var(--border-color); padding-top: 16px;">
             New client? <a href="{{ route('register') }}" style="color: var(--primary); font-weight: 500;">Register account</a>
         </div>
-
-        @env(['local', 'testing'])
-        <div style="margin-top: 20px; padding: 12px; background: var(--bg-deep); border: 1px solid var(--border-color); border-radius: var(--radius-sm);">
-            <div class="font-mono" style="font-size: 0.6875rem; color: var(--text-muted); margin-bottom: 8px;">
-                DEVELOPMENT LOGINS:
-            </div>
-            <div style="display: flex; flex-wrap: wrap; gap: 6px;">
-                <button type="button" class="btn btn-outline btn-sm chip" data-login="admin@custompc.local">Admin</button>
-                <button type="button" class="btn btn-outline btn-sm chip" data-login="warehouse@custompc.local">Warehouse</button>
-                <button type="button" class="btn btn-outline btn-sm chip" data-login="tech@custompc.local">Tech</button>
-                <button type="button" class="btn btn-outline btn-sm chip" data-login="customer@custompc.local">Customer</button>
-            </div>
-        </div>
-        @endenv
     </div>
 </div>
 @endsection

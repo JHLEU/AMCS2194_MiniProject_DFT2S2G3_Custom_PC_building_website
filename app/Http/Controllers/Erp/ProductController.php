@@ -9,6 +9,7 @@ use App\Models\Supplier;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
@@ -64,26 +65,18 @@ class ProductController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
-        $validated = $request->validate([
-            'name'                => ['required', 'string', 'max:255'],
-            'category'            => ['required', 'string', Rule::in(Product::CATEGORIES)],
-            'supplier_id'         => ['nullable', 'exists:suppliers,id'],
-            'brand'               => ['nullable', 'string', 'max:100'],
-            'socket_type'         => ['nullable', 'string', 'max:50'],
-            'ram_type'            => ['nullable', 'string', 'max:20'],
-            'tdp_wattage'         => ['nullable', 'integer', 'min:0'],
-            'performance_score'   => ['nullable', 'integer', 'min:0', 'max:100'],
-            'cost_price'          => ['required', 'numeric', 'min:0'],
-            'selling_price'       => ['required', 'numeric', 'min:0'],
-            'warranty_months'     => ['nullable', 'integer', 'min:0'],
-            'low_stock_threshold' => ['required', 'integer', 'min:1'],
-            'specs'               => ['nullable', 'string'],
-        ]);
+        $validated = $this->validateProduct($request);
 
         $categoryModel = Category::firstOrCreate(
             ['name' => $validated['category']],
             ['slug' => Str::slug($validated['category'])]
         );
+
+        $imageUrl = null;
+        if ($request->hasFile('image')) {
+            $path = $request->file('image')->store('products', 'public_uploads');
+            $imageUrl = '/uploads/' . ltrim($path, '/');
+        }
 
         $product = Product::create([
             'name'                => $validated['name'],
@@ -91,8 +84,9 @@ class ProductController extends Controller
             'category_id'         => $categoryModel->id,
             'supplier_id'         => $validated['supplier_id'] ?? null,
             'brand'               => $validated['brand'] ?? null,
-            'socket_type'         => $validated['socket_type'] ?: null,
-            'ram_type'            => $validated['ram_type'] ?: null,
+            'image_url'           => $imageUrl,
+            'socket_type'         => ($validated['socket_type'] ?? null) ?: null,
+            'ram_type'            => ($validated['ram_type'] ?? null) ?: null,
             'tdp_wattage'         => (int) ($validated['tdp_wattage'] ?? 0),
             'performance_score'   => (int) ($validated['performance_score'] ?? 0),
             'cost_price'          => (float) $validated['cost_price'],
@@ -130,26 +124,22 @@ class ProductController extends Controller
 
     public function update(Request $request, Product $product): RedirectResponse
     {
-        $validated = $request->validate([
-            'name'                => ['required', 'string', 'max:255'],
-            'category'            => ['required', 'string', Rule::in(Product::CATEGORIES)],
-            'supplier_id'         => ['nullable', 'exists:suppliers,id'],
-            'brand'               => ['nullable', 'string', 'max:100'],
-            'socket_type'         => ['nullable', 'string', 'max:50'],
-            'ram_type'            => ['nullable', 'string', 'max:20'],
-            'tdp_wattage'         => ['nullable', 'integer', 'min:0'],
-            'performance_score'   => ['nullable', 'integer', 'min:0', 'max:100'],
-            'cost_price'          => ['required', 'numeric', 'min:0'],
-            'selling_price'       => ['required', 'numeric', 'min:0'],
-            'warranty_months'     => ['nullable', 'integer', 'min:0'],
-            'low_stock_threshold' => ['required', 'integer', 'min:1'],
-            'specs'               => ['nullable', 'string'],
-        ]);
+        $validated = $this->validateProduct($request, true);
 
         $categoryModel = Category::firstOrCreate(
             ['name' => $validated['category']],
             ['slug' => Str::slug($validated['category'])]
         );
+
+        $imageUrl = $product->image_url;
+        if ($request->hasFile('image')) {
+            $this->deleteUploadedImage($product->image_url);
+            $path = $request->file('image')->store('products', 'public_uploads');
+            $imageUrl = '/uploads/' . ltrim($path, '/');
+        } elseif ($request->boolean('remove_image')) {
+            $this->deleteUploadedImage($product->image_url);
+            $imageUrl = null;
+        }
 
         $product->update([
             'name'                => $validated['name'],
@@ -157,8 +147,9 @@ class ProductController extends Controller
             'category_id'         => $categoryModel->id,
             'supplier_id'         => $validated['supplier_id'] ?? null,
             'brand'               => $validated['brand'] ?? null,
-            'socket_type'         => $validated['socket_type'] ?: null,
-            'ram_type'            => $validated['ram_type'] ?: null,
+            'image_url'           => $imageUrl,
+            'socket_type'         => ($validated['socket_type'] ?? null) ?: null,
+            'ram_type'            => ($validated['ram_type'] ?? null) ?: null,
             'tdp_wattage'         => (int) ($validated['tdp_wattage'] ?? 0),
             'performance_score'   => (int) ($validated['performance_score'] ?? 0),
             'cost_price'          => (float) $validated['cost_price'],
@@ -183,7 +174,9 @@ class ProductController extends Controller
 
         try {
             $name = $product->name;
+            $imageUrl = $product->image_url;
             $product->delete();
+            $this->deleteUploadedImage($imageUrl);
 
             return redirect()
                 ->route('erp.products.index')
@@ -192,6 +185,47 @@ class ProductController extends Controller
             return redirect()
                 ->route('erp.products.index')
                 ->with('error', "Cannot delete '{$product->name}' due to linked order or inventory records.");
+        }
+    }
+
+    /**
+     * Validate product metadata and optional uploaded component image.
+     */
+    private function validateProduct(Request $request, bool $isUpdate = false): array
+    {
+        $rules = [
+            'name'                => ['required', 'string', 'max:255'],
+            'category'            => ['required', 'string', Rule::in(Product::CATEGORIES)],
+            'supplier_id'         => ['nullable', 'exists:suppliers,id'],
+            'brand'               => ['nullable', 'string', 'max:100'],
+            'image'               => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,svg', 'max:4096'],
+            'socket_type'         => ['nullable', 'string', 'max:50'],
+            'ram_type'            => ['nullable', 'string', 'max:20'],
+            'tdp_wattage'         => ['nullable', 'integer', 'min:0'],
+            'performance_score'   => ['nullable', 'integer', 'min:0', 'max:100'],
+            'cost_price'          => ['required', 'numeric', 'min:0'],
+            'selling_price'       => ['required', 'numeric', 'min:0'],
+            'warranty_months'     => ['nullable', 'integer', 'min:0'],
+            'low_stock_threshold' => ['required', 'integer', 'min:1'],
+            'specs'               => ['nullable', 'string'],
+        ];
+
+        if ($isUpdate) {
+            $rules['remove_image'] = ['nullable', 'boolean'];
+        }
+
+        return $request->validate($rules);
+    }
+
+    private function deleteUploadedImage(?string $imageUrl): void
+    {
+        if (! $imageUrl || ! str_starts_with($imageUrl, '/uploads/')) {
+            return;
+        }
+
+        $relativePath = substr($imageUrl, strlen('/uploads/'));
+        if ($relativePath !== '') {
+            Storage::disk('public_uploads')->delete($relativePath);
         }
     }
 }

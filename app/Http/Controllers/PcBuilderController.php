@@ -2,11 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\CartItem;
 use App\Models\Category;
 use App\Models\Product;
 use App\Services\CompatibilityService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\View\View;
 
 class PcBuilderController extends Controller
@@ -76,12 +78,15 @@ class PcBuilderController extends Controller
             $productIds = explode(',', $productIds);
         }
 
-        $cleanIds = array_filter(array_map('intval', (array) $productIds));
+        $cleanIds = array_values(array_unique(array_filter(array_map('intval', (array) $productIds))));
+        $validIds = empty($cleanIds) ? [] : Product::whereIn('id', $cleanIds)->pluck('id')->all();
 
-        if (empty($cleanIds)) {
+        if (empty($validIds)) {
             return redirect()->route('builder.index')->with('error', 'Please select at least one component to proceed.');
         }
 
-        return redirect()->route('checkout.index', ['product_ids' => $cleanIds]);
+        CartItem::addProductsForUser(Auth::id(), $validIds);
+
+        return redirect()->route('cart.index')->with('success', 'Your custom build components have been added to your shopping cart.');
     }
 }
