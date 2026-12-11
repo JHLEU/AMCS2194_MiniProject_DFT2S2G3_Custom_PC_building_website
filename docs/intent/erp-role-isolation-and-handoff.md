@@ -1,8 +1,0 @@
-# Statement of Intent: ERP Role Isolation & Post-Test Shipment Handoff
-
-- **Outcome:** Remove the ERP Compatibility Engine globally, add a `Staff_Finance` role, and enforce strict separation of duties across `Staff_Warehouse`, `Staff_Tech`, `Staff_Finance`, and `Admin` (with Customer "Order Received" completing shipped orders).
-- **User:** ERP staff (`Staff_Warehouse`, `Staff_Tech`, `Staff_Finance`, `Admin`), customers confirming delivery on `My Orders`, and project evaluators testing role boundaries.
-- **Why now:** Storefront and ERP login are separated, but inside ERP roles still overlap — Warehouse sees revenue, valuation, support tickets, and unbuilt orders, Finance has no role, and ERP duplicates the PC Builder's compatibility check.
-- **Success:** `/erp/compatibility` is removed; Tech advances `Paid → Assembling → Testing → Ready to Ship` + handles tickets/chat; Warehouse sees non-valuation inventory/catalog/suppliers/serials, PO create/edit(pending)/receive(approved)/cancel(pending or approved), and `Ready to Ship` orders only (assign shipment, revert to assembly/test, or cancel); Finance owns revenue, ledger, costing/valuation, and PO approval; Customer (or Admin) marks `Shipped → Completed`.
-- **Constraint:** Keep storefront PC Builder `/api/compatibility/*` constraints and `/ops-access/{accessKey}` stealth auth intact, and strip all revenue/costing valuation totals from Warehouse and Tech views (dashboard, inventory status, order queue/details).
-- **Out of scope:** Changing storefront PC Builder compatibility logic, altering customer cart/checkout payment flows, or integrating real third-party courier/accounting APIs.
