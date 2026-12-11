@@ -19,15 +19,17 @@ class CheckoutService
      * @param  array<int, array{product_id: int, quantity?: int, unit_price?: float}>  $cartItems
      * @param  string  $paymentMethod
      * @param  bool    $autoPay
+     * @param  string|null  $transactionId  External gateway reference (e.g. Stripe PaymentIntent ID)
      * @return Order
      */
     public function createOrderFromCart(
         array $customerData,
         array $cartItems,
         string $paymentMethod = Payment::METHOD_DUMMY_SANDBOX,
-        bool $autoPay = true
+        bool $autoPay = true,
+        ?string $transactionId = null
     ): Order {
-        return DB::transaction(function () use ($customerData, $cartItems, $paymentMethod, $autoPay) {
+        return DB::transaction(function () use ($customerData, $cartItems, $paymentMethod, $autoPay, $transactionId) {
             $orderNumber = $this->generateOrderNumber();
 
             $order = Order::create([
@@ -80,7 +82,7 @@ class CheckoutService
             ]);
 
             // Create Payment record
-            $txnId = 'TXN-' . date('Ymd') . '-' . strtoupper(Str::random(6));
+            $txnId = $transactionId ?? 'TXN-' . date('Ymd') . '-' . strtoupper(Str::random(6));
             Payment::create([
                 'order_id'       => $order->id,
                 'payment_method' => $paymentMethod,

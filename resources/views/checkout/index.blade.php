@@ -9,7 +9,7 @@
         <div class="storefront-intro">
             <div class="page-kicker"><span class="page-kicker-dot"></span>Hardware Order Cashier</div>
             <h1 class="storefront-title">Checkout</h1>
-            <p class="page-lead">Confirm delivery details and select a sandbox payment method to place your order.</p>
+            <p class="page-lead">Confirm delivery details and pay by card to place your order.</p>
         </div>
         <div>
             <a href="{{ route('cart.index') }}" class="btn btn-outline btn-sm">
@@ -18,8 +18,13 @@
         </div>
     </div>
 
+    @if($errors->any())
+        <div class="alert alert-danger" style="margin-bottom: 20px;">{{ $errors->first() }}</div>
+    @endif
+
     <form action="{{ route('checkout.process') }}" method="POST" id="checkoutForm">
         @csrf
+        <input type="hidden" name="stripe_payment_intent_id" id="stripe_payment_intent_id">
         <div class="storefront-split">
             <!-- Left Column: Shipping & Payment Method -->
             <div style="display: flex; flex-direction: column; gap: 24px;">
@@ -58,35 +63,27 @@
                 <!-- 2. Payment Method Selector -->
                 <div class="card" style="margin-bottom: 0;">
                     <div class="section-heading-row">
-                        <h3>2. Payment Gateway Mode</h3>
-                        <span class="badge badge-primary">Verified Protocol</span>
+                        <h3>2. Payment</h3>
+                        <span class="badge badge-info">Stripe Test Mode</span>
                     </div>
 
-                    <div style="display: grid; grid-template-columns: 1fr; gap: 12px; margin-bottom: 18px;">
-                        @foreach($paymentMethods as $idx => $pm)
-                            <label class="payment-option-card {{ $pm['enabled'] ? '' : 'disabled' }}"
-                                   style="cursor: {{ $pm['enabled'] ? 'pointer' : 'not-allowed' }}; opacity: {{ $pm['enabled'] ? '1' : '0.5' }};">
-                                <div style="display: flex; align-items: center; gap: 14px;">
-                                    <input type="radio" name="payment_method" value="{{ $pm['id'] }}"
-                                           {{ $idx === 0 ? 'checked' : '' }}
-                                           {{ $pm['enabled'] ? '' : 'disabled' }}
-                                           style="accent-color: var(--primary); width: 18px; height: 18px;">
-                                    <div>
-                                        <div style="font-weight: 600; color: var(--text-primary); font-size: 0.9375rem; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                                            <span>{{ $pm['name'] }}</span>
-                                            <span class="badge {{ $pm['badge_class'] }}">{{ $pm['badge'] }}</span>
-                                        </div>
-                                        <div style="font-size: 0.8125rem; color: var(--text-muted); margin-top: 2px;">
-                                            {{ $pm['desc'] }}
-                                        </div>
-                                    </div>
-                                </div>
-                            </label>
-                        @endforeach
-                    </div>
+                    @if($stripeKey)
+                        <div id="stripeCardPanel" style="margin-bottom: 18px;">
+                            <label for="stripeCardElement" class="form-label">Credit / Debit Card *</label>
+                            <div id="stripeCardElement" class="form-input" style="padding: 12px;"></div>
+                            <div id="stripeCardError" role="alert" style="color: var(--danger); font-size: 0.8125rem; margin-top: 6px;"></div>
+                            <small style="color: var(--text-muted); font-size: 0.78rem;">
+                                Sandbox mode &mdash; no real charge. Test card: 4242 4242 4242 4242, any future expiry, any CVC.
+                            </small>
+                        </div>
+                    @else
+                        <div class="alert alert-danger" style="margin-bottom: 18px;">
+                            Card payment is unavailable: Stripe test keys are not configured (set STRIPE_KEY and STRIPE_SECRET in .env).
+                        </div>
+                    @endif
 
                     <div class="alert alert-info" style="font-size: 0.875rem; margin-bottom: 0;">
-                        <strong>Developer Notice:</strong> This checkout runs in a dedicated local sandbox. Authentic component serial numbers will be allocated without live credit card charges.
+                        <strong>Developer Notice:</strong> Payments run through the Stripe sandbox. No real card is charged.
                     </div>
                 </div>
             </div>
@@ -141,7 +138,7 @@
                         </div>
                     </div>
 
-                    <button type="submit" class="btn btn-primary" id="btnPlaceOrder" style="width: 100%; justify-content: center;">
+                    <button type="submit" class="btn btn-primary" id="btnPlaceOrder" style="width: 100%; justify-content: center;" {{ $stripeKey ? '' : 'disabled' }}>
                         Place &amp; Confirm Order &rarr;
                     </button>
 
@@ -154,3 +151,64 @@
     </form>
 </div>
 @endsection
+
+@if($stripeKey)
+@section('scripts')
+<script src="https://js.stripe.com/v3/"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const form = document.getElementById('checkoutForm');
+    const errorBox = document.getElementById('stripeCardError');
+    const submitBtn = document.getElementById('btnPlaceOrder');
+    const intentInput = document.getElementById('stripe_payment_intent_id');
+
+    const stripe = Stripe(@json($stripeKey));
+    const card = stripe.elements().create('card', {
+        hidePostalCode: true,
+        disableLink: true,
+        style: { base: { color: '#ededed', fontSize: '15px', '::placeholder': { color: '#8a8a8e' } } },
+    });
+    card.mount('#stripeCardElement');
+    card.on('change', function (e) { errorBox.textContent = e.error ? e.error.message : ''; });
+
+    form.addEventListener('submit', async function (e) {
+        if (intentInput.value) return; // payment already confirmed, submit to server
+        e.preventDefault();
+        if (!form.reportValidity()) return;
+
+        const originalLabel = submitBtn.innerHTML;
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Processing payment...';
+        errorBox.textContent = '';
+
+        try {
+            const res = await fetch(@json(route('checkout.stripe-intent')), {
+                method: 'POST',
+                headers: { 'X-CSRF-TOKEN': form.querySelector('input[name="_token"]').value, 'Accept': 'application/json' },
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.message || 'Unable to start payment.');
+
+            const result = await stripe.confirmCardPayment(data.client_secret, {
+                payment_method: {
+                    card: card,
+                    billing_details: {
+                        name: document.getElementById('customer_name').value,
+                        email: document.getElementById('customer_email').value,
+                    },
+                },
+            });
+            if (result.error) throw new Error(result.error.message);
+
+            intentInput.value = result.paymentIntent.id;
+            form.submit();
+        } catch (err) {
+            errorBox.textContent = err.message;
+            submitBtn.disabled = false;
+            submitBtn.innerHTML = originalLabel;
+        }
+    });
+});
+</script>
+@endsection
+@endif

@@ -11,6 +11,8 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class CheckoutController extends Controller
@@ -65,6 +67,8 @@ class CheckoutController extends Controller
         $totalAmount = $items->sum('subtotal');
         $requiresAssembly = $cartItems->contains(fn (CartItem $item) => (bool) $item->is_pc_build);
 
+        $stripeEnabled = filled(config('services.stripe.key')) && filled(config('services.stripe.secret'));
+
         $defaultCustomer = [
             'name'    => $user->name ?? $user->username ?? '',
             'phone'   => $user->phone ?? '',
@@ -77,44 +81,7 @@ class CheckoutController extends Controller
             'totalAmount'      => $totalAmount,
             'requiresAssembly' => $requiresAssembly,
             'defaultCustomer'  => $defaultCustomer,
-            'paymentMethods'  => [
-                [
-                    'id'          => Payment::METHOD_DUMMY_SANDBOX,
-                    'name'        => 'Instant Sandbox (1-Click Test)',
-                    'badge'       => 'Fastest Demo',
-                    'badge_class' => 'badge-success',
-                    'icon'        => '⚡',
-                    'desc'        => 'Simulate instant verified transaction with zero credentials required.',
-                    'enabled'     => true,
-                ],
-                [
-                    'id'          => Payment::METHOD_DUMMY_CARD,
-                    'name'        => 'Mock Credit / Debit Card',
-                    'badge'       => 'Visa / Mastercard',
-                    'badge_class' => 'badge-info',
-                    'icon'        => '💳',
-                    'desc'        => 'Simulated card gateway with test 4242 4242 numbers.',
-                    'enabled'     => true,
-                ],
-                [
-                    'id'          => Payment::METHOD_DUMMY_FPX,
-                    'name'        => 'Mock FPX Online Banking',
-                    'badge'       => 'Maybank2u / CIMB',
-                    'badge_class' => 'badge-primary',
-                    'icon'        => '🏦',
-                    'desc'        => 'Simulated Malaysian online direct banking transfer.',
-                    'enabled'     => true,
-                ],
-                [
-                    'id'          => 'stripe_live',
-                    'name'        => 'Stripe Live API Gateway',
-                    'badge'       => 'Coming Soon',
-                    'badge_class' => 'badge-secondary',
-                    'icon'        => '🔒',
-                    'desc'        => 'Production Stripe Elements payment intent integration (Scheduled after base rollout).',
-                    'enabled'     => false,
-                ],
-            ],
+            'stripeKey' => $stripeEnabled ? config('services.stripe.key') : null,
         ]);
     }
 
@@ -128,7 +95,7 @@ class CheckoutController extends Controller
             'customer_phone'   => ['required', 'string', 'max:50'],
             'customer_email'   => ['required', 'email', 'max:100'],
             'shipping_address' => ['required', 'string', 'max:500'],
-            'payment_method'   => ['required', 'string'],
+            'stripe_payment_intent_id' => ['nullable', 'string', 'max:100'],
             'items'            => ['required', 'array', 'min:1'],
             'items.*.product_id' => ['required', 'integer', 'exists:products,id'],
             'items.*.quantity'   => ['nullable', 'integer', 'min:1'],
@@ -146,17 +113,17 @@ class CheckoutController extends Controller
             'requires_assembly' => $requiresAssembly,
         ];
 
-        // Ensure supported dummy payment method (fallback if Stripe was selected)
-        $method = $validated['payment_method'];
-        if ($method === 'stripe_live' || ! in_array($method, Payment::METHODS, true)) {
-            $method = Payment::METHOD_DUMMY_SANDBOX;
-        }
+        $transactionId = $this->verifyStripePayment(
+            (string) ($validated['stripe_payment_intent_id'] ?? ''),
+            $validated['items']
+        );
 
         $order = $this->checkoutService->createOrderFromCart(
             $customerData,
             $validated['items'],
-            $method,
-            true // Auto-confirm dummy payment
+            Payment::METHOD_STRIPE_MOCK,
+            true, // Stripe payment was verified above
+            $transactionId
         );
 
         Auth::user()->cartItems()->delete();
@@ -176,6 +143,83 @@ class CheckoutController extends Controller
 
         return redirect()->route('checkout.success', $order->order_number)
             ->with('success', 'Order created & payment verified successfully!');
+    }
+
+    /**
+     * Create a Stripe (test mode) PaymentIntent for the user's current cart total.
+     * The amount is always computed server-side from catalog prices.
+     */
+    public function createStripeIntent(): JsonResponse
+    {
+        abort_unless(filled(config('services.stripe.secret')), 503, 'Stripe is not configured.');
+
+        $items = Auth::user()->cartItems()->get(['product_id', 'quantity'])->toArray();
+        $amountSen = $this->cartTotalInSen($items);
+        abort_if($amountSen <= 0, 422, 'Your cart is empty.');
+
+        $response = Http::withToken(config('services.stripe.secret'))
+            ->asForm()
+            ->post('https://api.stripe.com/v1/payment_intents', [
+                'amount'                 => $amountSen,
+                'currency'               => 'myr',
+                'automatic_payment_methods' => ['enabled' => 'true', 'allow_redirects' => 'never'],
+                'metadata'               => ['user_id' => Auth::id()],
+            ]);
+
+        if ($response->failed()) {
+            return response()->json([
+                'message' => $response->json('error.message', 'Unable to start Stripe payment.'),
+            ], 502);
+        }
+
+        return response()->json(['client_secret' => $response->json('client_secret')]);
+    }
+
+    /**
+     * Confirm with Stripe that the PaymentIntent succeeded, belongs to this user,
+     * matches the order total and has not been used before. Returns the PaymentIntent ID.
+     */
+    private function verifyStripePayment(string $intentId, array $items): string
+    {
+        $fail = fn (string $msg) => throw ValidationException::withMessages(['payment_method' => $msg]);
+
+        if ($intentId === '') {
+            $fail('Card payment was not completed. Please try again.');
+        }
+
+        if (Payment::where('transaction_id', $intentId)->exists()) {
+            $fail('This payment has already been used for another order.');
+        }
+
+        $response = Http::withToken((string) config('services.stripe.secret'))
+            ->get('https://api.stripe.com/v1/payment_intents/' . urlencode($intentId));
+
+        if ($response->failed()
+            || $response->json('status') !== 'succeeded'
+            || (string) $response->json('metadata.user_id') !== (string) Auth::id()
+            || (int) $response->json('amount_received') !== $this->cartTotalInSen($items)) {
+            $fail('Stripe could not verify this payment. You have not been charged for an order.');
+        }
+
+        return $intentId;
+    }
+
+    /**
+     * @param  array<int, array{product_id: int|string, quantity?: int|string|null}>  $items
+     */
+    private function cartTotalInSen(array $items): int
+    {
+        $prices = Product::whereIn('id', array_column($items, 'product_id'))->pluck('selling_price', 'id');
+        $total = 0.0;
+
+        foreach ($items as $item) {
+            $price = $prices[(int) $item['product_id']] ?? null;
+            if ($price !== null) {
+                $total += (float) $price * max(1, (int) ($item['quantity'] ?? 1));
+            }
+        }
+
+        return (int) round($total * 100);
     }
 
     /**

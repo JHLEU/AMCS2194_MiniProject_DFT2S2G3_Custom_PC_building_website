@@ -10,6 +10,7 @@ use App\Models\SerialNumber;
 use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class OrderCheckoutTest extends TestCase
@@ -60,15 +61,17 @@ class OrderCheckoutTest extends TestCase
             'quantity'   => 1,
         ]);
 
+        config(['services.stripe.key' => 'pk_test_x', 'services.stripe.secret' => 'sk_test_x']);
         $response = $this->get(route('checkout.index'));
 
         $response->assertOk()
             ->assertSee('<h1 class="storefront-title">', false)
             ->assertSee($cpu->name)
             ->assertSee($this->customer->email)
-            ->assertSee('Instant Sandbox (1-Click Test)')
-            ->assertSee('Stripe Live API Gateway')
-            ->assertSee('Coming Soon');
+            ->assertSee('Credit / Debit Card')
+            ->assertSee('disableLink: true', false)
+            ->assertDontSee('Instant Sandbox')
+            ->assertDontSee('Mock FPX');
     }
 
     public function test_customer_can_place_order_via_dummy_checkout_with_auto_sn_reservation(): void
@@ -89,12 +92,13 @@ class OrderCheckoutTest extends TestCase
             'customer_phone'   => '+60 12-998 8776',
             'customer_email'   => 'marcus@example.com',
             'shipping_address' => 'Penthouse 22-A, Pavilion Suites, Bukit Bintang, 55100 Kuala Lumpur',
-            'payment_method'   => Payment::METHOD_DUMMY_SANDBOX,
+            'stripe_payment_intent_id' => 'pi_marcus',
             'items'            => [
                 ['product_id' => $cpu->id, 'quantity' => 1, 'unit_price' => 399.00],
                 ['product_id' => $gpu->id, 'quantity' => 1, 'unit_price' => 599.00],
             ],
         ];
+        $this->fakeStripePayment('pi_marcus', 99800);
 
         // 1. Submit via form POST
         $response = $this->post(route('checkout.process'), $payload);
@@ -111,8 +115,8 @@ class OrderCheckoutTest extends TestCase
         // Payment check
         $this->assertNotNull($order->payment);
         $this->assertSame(Payment::STATUS_SUCCESS, $order->payment->payment_status);
-        $this->assertSame(Payment::METHOD_DUMMY_SANDBOX, $order->payment->payment_method);
-        $this->assertStringStartsWith('TXN-', $order->payment->transaction_id);
+        $this->assertSame(Payment::METHOD_STRIPE_MOCK, $order->payment->payment_method);
+        $this->assertSame('pi_marcus', $order->payment->transaction_id);
 
         // Serial numbers should have been reserved
         $reservedSerials = SerialNumber::where('order_id', $order->id)->get();
@@ -136,13 +140,14 @@ class OrderCheckoutTest extends TestCase
     {
         $cpu = Product::where('name', 'AMD Ryzen 7 7800X3D')->firstOrFail();
         $this->actingAs($this->customer);
+        $this->fakeStripePayment('pi_ajax', (int) round($cpu->selling_price * 100));
 
         $response = $this->postJson(route('checkout.process'), [
             'customer_name'    => 'AJAX Customer',
             'customer_phone'   => '+60 11-2233 4455',
             'customer_email'   => 'ajax.customer@example.com',
             'shipping_address' => 'Cyberjaya Tech Park, 63000 Cyberjaya',
-            'payment_method'   => Payment::METHOD_DUMMY_CARD,
+            'stripe_payment_intent_id' => 'pi_ajax',
             'items'            => [
                 ['product_id' => $cpu->id, 'quantity' => 1, 'unit_price' => 399.00],
             ],
@@ -370,13 +375,14 @@ class OrderCheckoutTest extends TestCase
         $product = Product::firstOrFail();
         $this->assertGreaterThan(1.00, (float) $product->selling_price);
         $this->actingAs($this->customer);
+        $this->fakeStripePayment('pi_tamper', (int) round($product->selling_price * 200));
 
         $payload = [
             'customer_name'    => 'Security Tester',
             'customer_phone'   => '+60 12-345 6789',
             'customer_email'   => 'tester@security.org',
             'shipping_address' => '404 Pentest Lane, Cyberjaya',
-            'payment_method'   => Payment::METHOD_DUMMY_SANDBOX,
+            'stripe_payment_intent_id' => 'pi_tamper',
             'items'            => [
                 [
                     'product_id' => $product->id,
@@ -431,12 +437,13 @@ class OrderCheckoutTest extends TestCase
             'quantity'   => 1,
         ])->assertRedirect(route('cart.index'));
 
+        $this->fakeStripePayment('pi_catalog', (int) round($gpu->selling_price * 100));
         $this->post(route('checkout.process'), [
             'customer_name'    => 'Catalog Buyer',
             'customer_phone'   => '+60 12-555 0101',
             'customer_email'   => 'catalog.buyer@example.com',
             'shipping_address' => '101 Jalan Hardware, Kuala Lumpur',
-            'payment_method'   => Payment::METHOD_DUMMY_SANDBOX,
+            'stripe_payment_intent_id' => 'pi_catalog',
             'items'            => [
                 ['product_id' => $gpu->id, 'quantity' => 1],
             ],
@@ -495,12 +502,13 @@ class OrderCheckoutTest extends TestCase
             'product_ids' => [$cpu->id, $gpu->id],
         ])->assertRedirect(route('cart.index'));
 
+        $this->fakeStripePayment('pi_build', (int) round(($cpu->selling_price + $gpu->selling_price) * 100));
         $this->post(route('checkout.process'), [
             'customer_name'    => 'Builder Buyer',
             'customer_phone'   => '+60 12-555 0202',
             'customer_email'   => 'builder.buyer@example.com',
             'shipping_address' => '202 Jalan Rig, Kuala Lumpur',
-            'payment_method'   => Payment::METHOD_DUMMY_SANDBOX,
+            'stripe_payment_intent_id' => 'pi_build',
             'items'            => [
                 ['product_id' => $cpu->id, 'quantity' => 1],
                 ['product_id' => $gpu->id, 'quantity' => 1],
@@ -524,5 +532,100 @@ class OrderCheckoutTest extends TestCase
             'order_status' => Order::STATUS_ASSEMBLING,
         ])->assertRedirect(route('erp.orders.show', $buildOrder));
         $this->assertSame(Order::STATUS_ASSEMBLING, $buildOrder->fresh()->order_status);
+    }
+
+    private function fakeStripePayment(string $intentId, int $amountSen): void
+    {
+        config(['services.stripe.key' => 'pk_test_x', 'services.stripe.secret' => 'sk_test_x']);
+        Http::fake(['api.stripe.com/v1/payment_intents/' . $intentId => Http::response([
+            'id'              => $intentId,
+            'status'          => 'succeeded',
+            'amount_received' => $amountSen,
+            'metadata'        => ['user_id' => (string) $this->customer->id],
+        ])]);
+    }
+
+    private function stripeCheckoutPayload(Product $cpu, string $intentId): array
+    {
+        return [
+            'customer_name'            => 'Stripe Tester',
+            'customer_phone'           => '+60 12-111 2222',
+            'customer_email'           => 'stripe@example.com',
+            'shipping_address'         => '1 Jalan Test, 50000 Kuala Lumpur',
+            'stripe_payment_intent_id' => $intentId,
+            'items'                    => [['product_id' => $cpu->id, 'quantity' => 1]],
+        ];
+    }
+
+    public function test_stripe_intent_is_created_with_server_side_cart_total(): void
+    {
+        config(['services.stripe.key' => 'pk_test_x', 'services.stripe.secret' => 'sk_test_x']);
+        Http::fake(['api.stripe.com/v1/payment_intents' => Http::response(['client_secret' => 'pi_123_secret_abc'])]);
+
+        $cpu = Product::where('category', 'CPU')->firstOrFail();
+        $this->actingAs($this->customer);
+        CartItem::create(['user_id' => $this->customer->id, 'product_id' => $cpu->id, 'quantity' => 2]);
+
+        $this->postJson(route('checkout.stripe-intent'))
+            ->assertOk()
+            ->assertJson(['client_secret' => 'pi_123_secret_abc']);
+
+        Http::assertSent(fn ($request) => $request['amount'] === (int) round($cpu->selling_price * 200)
+            && $request['currency'] === 'myr'
+            && ! isset($request['payment_method_types'])
+            && $request['automatic_payment_methods'] === ['enabled' => 'true', 'allow_redirects' => 'never']
+            && $request->hasHeader('Authorization', 'Bearer sk_test_x'));
+    }
+
+    public function test_verified_stripe_payment_creates_paid_order_with_intent_id(): void
+    {
+        config(['services.stripe.key' => 'pk_test_x', 'services.stripe.secret' => 'sk_test_x']);
+        $cpu = Product::where('category', 'CPU')->firstOrFail();
+
+        Http::fake(['api.stripe.com/v1/payment_intents/pi_ok' => Http::response([
+            'id'              => 'pi_ok',
+            'status'          => 'succeeded',
+            'amount_received' => (int) round($cpu->selling_price * 100),
+            'metadata'        => ['user_id' => (string) $this->customer->id],
+        ])]);
+
+        $this->actingAs($this->customer);
+        $this->post(route('checkout.process'), $this->stripeCheckoutPayload($cpu, 'pi_ok'))->assertRedirect();
+
+        $order = Order::where('customer_email', 'stripe@example.com')->firstOrFail();
+        $this->assertSame(Order::STATUS_PAID, $order->order_status);
+        $this->assertSame(Payment::METHOD_STRIPE_MOCK, $order->payment->payment_method);
+        $this->assertSame('pi_ok', $order->payment->transaction_id);
+
+        // Same PaymentIntent cannot be reused for a second order
+        $this->post(route('checkout.process'), $this->stripeCheckoutPayload($cpu, 'pi_ok'))
+            ->assertSessionHasErrors('payment_method');
+        $this->assertSame(1, Order::where('customer_email', 'stripe@example.com')->count());
+    }
+
+    public function test_unverified_stripe_payment_is_rejected(): void
+    {
+        config(['services.stripe.key' => 'pk_test_x', 'services.stripe.secret' => 'sk_test_x']);
+        $cpu = Product::where('category', 'CPU')->firstOrFail();
+
+        Http::fake([
+            'api.stripe.com/v1/payment_intents/pi_unpaid' => Http::response([
+                'status' => 'requires_payment_method', 'amount_received' => 0,
+                'metadata' => ['user_id' => (string) $this->customer->id],
+            ]),
+            'api.stripe.com/v1/payment_intents/pi_cheap' => Http::response([
+                'status' => 'succeeded', 'amount_received' => 100,
+                'metadata' => ['user_id' => (string) $this->customer->id],
+            ]),
+        ]);
+
+        $this->actingAs($this->customer);
+
+        foreach (['', 'pi_unpaid', 'pi_cheap'] as $intentId) {
+            $this->post(route('checkout.process'), $this->stripeCheckoutPayload($cpu, $intentId))
+                ->assertSessionHasErrors('payment_method');
+        }
+
+        $this->assertSame(0, Order::where('customer_email', 'stripe@example.com')->count());
     }
 }
