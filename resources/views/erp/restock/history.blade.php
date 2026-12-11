@@ -5,15 +5,17 @@
 
 @section('content')
 <div class="stat-grid">
-    <div class="stat-card">
-        <div>
-            <div class="stat-label">Total Procurement Spend</div>
-            <div class="stat-val" style="color: var(--primary);">
-                RM {{ number_format((float) ($metrics['total_spent'] ?? 0), 2) }}
+    @if(Auth::user()->canViewFinancials())
+        <div class="stat-card">
+            <div>
+                <div class="stat-label">Total Procurement Spend</div>
+                <div class="stat-val" style="color: var(--primary);">
+                    RM {{ number_format((float) ($metrics['total_spent'] ?? 0), 2) }}
+                </div>
             </div>
+            <div class="stat-icon"></div>
         </div>
-        <div class="stat-icon"></div>
-    </div>
+    @endif
     <div class="stat-card">
         <div>
             <div class="stat-label">Completed Restock Orders</div>
@@ -89,7 +91,9 @@
                         <th>Order Date</th>
                         <th>Fulfilled / Received Date</th>
                         <th>Lines / Units</th>
-                        <th class="text-right">Transaction Total</th>
+                        @if(Auth::user()->canViewFinancials())
+                            <th class="text-right">Transaction Total</th>
+                        @endif
                         <th class="text-right">Action</th>
                     </tr>
                 </thead>
@@ -114,9 +118,11 @@
                             <td>
                                 {{ (int) $h->total_line_items }} line(s) &bull; <strong>{{ (int) $h->total_units_received }} units</strong>
                             </td>
-                            <td class="text-right font-mono" style="font-weight: 700;">
-                                RM {{ number_format((float) $h->total_amount, 2) }}
-                            </td>
+                            @if(Auth::user()->canViewFinancials())
+                                <td class="text-right font-mono" style="font-weight: 700;">
+                                    RM {{ number_format((float) $h->total_amount, 2) }}
+                                </td>
+                            @endif
                             <td class="text-right">
                                 <a href="{{ route('erp.restock.show', $h) }}" class="btn btn-outline btn-sm">
                                     View Slip

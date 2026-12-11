@@ -19,15 +19,17 @@ class CheckoutService
      * @param  array<int, array{product_id: int, quantity?: int, unit_price?: float}>  $cartItems
      * @param  string  $paymentMethod
      * @param  bool    $autoPay
+     * @param  string|null  $transactionId  External gateway reference (e.g. Stripe PaymentIntent ID)
      * @return Order
      */
     public function createOrderFromCart(
         array $customerData,
         array $cartItems,
         string $paymentMethod = Payment::METHOD_DUMMY_SANDBOX,
-        bool $autoPay = true
+        bool $autoPay = true,
+        ?string $transactionId = null
     ): Order {
-        return DB::transaction(function () use ($customerData, $cartItems, $paymentMethod, $autoPay) {
+        return DB::transaction(function () use ($customerData, $cartItems, $paymentMethod, $autoPay, $transactionId) {
             $orderNumber = $this->generateOrderNumber();
 
             $order = Order::create([
@@ -39,9 +41,10 @@ class CheckoutService
                 'order_number'         => $orderNumber,
                 'total_selling_amount' => 0.00,
                 'total_cost_amount'    => 0.00,
+                'requires_assembly'    => (bool) ($customerData['requires_assembly'] ?? true),
                 'order_status'         => $autoPay ? Order::STATUS_PAID : Order::STATUS_PENDING,
-                'tracking_number'      => $autoPay ? $this->generateTrackingNumber() : null,
-                'carrier'              => $autoPay ? 'J&T Express Cargo' : null,
+                'tracking_number'      => null,
+                'carrier'              => null,
             ]);
 
             $totalSelling = 0.00;
@@ -79,7 +82,7 @@ class CheckoutService
             ]);
 
             // Create Payment record
-            $txnId = 'TXN-' . date('Ymd') . '-' . strtoupper(Str::random(6));
+            $txnId = $transactionId ?? 'TXN-' . date('Ymd') . '-' . strtoupper(Str::random(6));
             Payment::create([
                 'order_id'       => $order->id,
                 'payment_method' => $paymentMethod,
@@ -127,9 +130,7 @@ class CheckoutService
             $payment->save();
 
             $order->update([
-                'order_status'    => Order::STATUS_PAID,
-                'tracking_number' => $order->tracking_number ?? $this->generateTrackingNumber(),
-                'carrier'         => $order->carrier ?? 'J&T Express Cargo',
+                'order_status' => Order::STATUS_PAID,
             ]);
 
             $this->reserveSerialNumbers($order);

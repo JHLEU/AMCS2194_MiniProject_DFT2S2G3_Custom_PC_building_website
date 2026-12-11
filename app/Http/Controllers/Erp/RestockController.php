@@ -12,6 +12,8 @@ use App\Models\SupplierHardwareMapping;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
@@ -46,21 +48,69 @@ class RestockController extends Controller
         ));
     }
 
+    /**
+     * Build ordered categories and normalized catalog product payloads for cascading PO item selection.
+     *
+     * @param  \Illuminate\Support\Collection<int, \App\Models\Product>  $allProducts
+     * @return array{categories: list<string>, catalogProducts: list<array<string, mixed>>}
+     */
+    private function buildCatalogPayload(Collection $allProducts): array
+    {
+        $presentCategories = $allProducts->pluck('category')
+            ->filter(fn ($c) => trim((string) $c) !== '')
+            ->unique()
+            ->values();
+
+        $orderedCategories = collect(Product::CATEGORIES)
+            ->filter(fn (string $cat) => $presentCategories->contains($cat))
+            ->values();
+
+        $extraCategories = $presentCategories
+            ->reject(fn (string $cat) => in_array($cat, Product::CATEGORIES, true))
+            ->sort()
+            ->values();
+
+        $categories = $orderedCategories->concat($extraCategories)->values()->all();
+
+        $catalogProducts = $allProducts->map(function (Product $p) {
+            $brand = trim((string) ($p->brand ?? ''));
+
+            return [
+                'id'         => (int) $p->id,
+                'name'       => $p->name,
+                'category'   => $p->category,
+                'brand'      => $brand !== '' ? $brand : 'Generic',
+                'cost_price' => (float) $p->cost_price,
+            ];
+        })->values()->all();
+
+        return [
+            'categories'      => $categories,
+            'catalogProducts' => $catalogProducts,
+        ];
+    }
+
     public function create(Request $request): View
     {
         $suppliers = Supplier::withCount('hardwareMappings as mapped_products_count')
             ->orderBy('company_name')
             ->get();
-        $allProducts = Product::orderBy('category')->orderBy('name')->get();
+        $allProducts = Product::orderBy('category')->orderBy('brand')->orderBy('name')->get();
         $preselectedSupplier = (int) $request->query('supplier_id', 0);
         $preselectedProduct = (int) $request->query('product_id', 0);
+        $preselectedProductModel = $preselectedProduct > 0
+            ? $allProducts->firstWhere('id', $preselectedProduct)
+            : null;
 
-        return view('erp.restock.create', compact(
-            'suppliers',
-            'allProducts',
-            'preselectedSupplier',
-            'preselectedProduct'
-        ));
+        $payload = $this->buildCatalogPayload($allProducts);
+
+        return view('erp.restock.create', array_merge($payload, [
+            'suppliers'               => $suppliers,
+            'allProducts'             => $allProducts,
+            'preselectedSupplier'     => $preselectedSupplier,
+            'preselectedProduct'      => $preselectedProduct,
+            'preselectedProductModel' => $preselectedProductModel,
+        ]));
     }
 
     public function supplierProducts(Request $request): JsonResponse
@@ -73,14 +123,19 @@ class RestockController extends Controller
         $mapped = SupplierHardwareMapping::with('product')
             ->where('supplier_id', $supplierId)
             ->get()
-            ->map(fn (SupplierHardwareMapping $m) => [
-                'product_id'        => $m->product_id,
-                'product_name'      => $m->product->name ?? '',
-                'product_category'  => $m->product->category ?? '',
-                'supplier_sku'      => $m->supplier_sku,
-                'agreed_unit_price' => (float) $m->agreed_unit_price,
-                'lead_time_days'    => (int) $m->lead_time_days,
-            ])
+            ->map(function (SupplierHardwareMapping $m) {
+                $brand = trim((string) ($m->product->brand ?? ''));
+
+                return [
+                    'product_id'        => $m->product_id,
+                    'product_name'      => $m->product->name ?? '',
+                    'product_category'  => $m->product->category ?? '',
+                    'product_brand'     => $brand !== '' ? $brand : 'Generic',
+                    'supplier_sku'      => $m->supplier_sku,
+                    'agreed_unit_price' => (float) $m->agreed_unit_price,
+                    'lead_time_days'    => (int) $m->lead_time_days,
+                ];
+            })
             ->values();
 
         return response()->json([
@@ -153,6 +208,82 @@ class RestockController extends Controller
         ]);
     }
 
+    public function edit(RestockOrder $restockOrder): View|RedirectResponse
+    {
+        if ($restockOrder->status !== RestockOrder::STATUS_PENDING) {
+            return redirect()
+                ->route('erp.restock.show', $restockOrder)
+                ->with('error', 'Only pending purchase orders can be edited.');
+        }
+
+        $restockOrder->load(['items.product']);
+        $suppliers = Supplier::withCount('hardwareMappings as mapped_products_count')
+            ->orderBy('company_name')
+            ->get();
+        $allProducts = Product::orderBy('category')->orderBy('brand')->orderBy('name')->get();
+        $payload = $this->buildCatalogPayload($allProducts);
+
+        return view('erp.restock.edit', array_merge($payload, [
+            'order'       => $restockOrder,
+            'suppliers'   => $suppliers,
+            'allProducts' => $allProducts,
+        ]));
+    }
+
+    public function update(Request $request, RestockOrder $restockOrder): RedirectResponse
+    {
+        if ($restockOrder->status !== RestockOrder::STATUS_PENDING) {
+            return redirect()
+                ->route('erp.restock.show', $restockOrder)
+                ->with('error', 'Only pending purchase orders can be edited.');
+        }
+
+        $validated = $request->validate([
+            'supplier_id'        => ['required', 'exists:suppliers,id'],
+            'order_date'         => ['required', 'date'],
+            'expected_date'      => ['nullable', 'date'],
+            'notes'              => ['nullable', 'string'],
+            'items'              => ['required', 'array', 'min:1'],
+            'items.*.product_id' => ['required', 'exists:products,id'],
+            'items.*.quantity'   => ['required', 'integer', 'min:1'],
+            'items.*.unit_cost'  => ['required', 'numeric', 'min:0'],
+        ]);
+
+        DB::transaction(function () use ($restockOrder, $validated) {
+            $totalAmount = 0.0;
+            foreach ($validated['items'] as $item) {
+                $totalAmount += ((int) $item['quantity']) * ((float) $item['unit_cost']);
+            }
+
+            $restockOrder->update([
+                'supplier_id'   => (int) $validated['supplier_id'],
+                'order_date'    => $validated['order_date'],
+                'expected_date' => $validated['expected_date'] ?? null,
+                'notes'         => $validated['notes'] ?? null,
+                'total_amount'  => $totalAmount,
+            ]);
+
+            $restockOrder->items()->delete();
+
+            foreach ($validated['items'] as $item) {
+                $qty = (int) $item['quantity'];
+                $cost = (float) $item['unit_cost'];
+
+                RestockOrderItem::create([
+                    'restock_order_id' => $restockOrder->id,
+                    'product_id'       => (int) $item['product_id'],
+                    'quantity'         => $qty,
+                    'unit_cost'        => $cost,
+                    'subtotal'         => $qty * $cost,
+                ]);
+            }
+        });
+
+        return redirect()
+            ->route('erp.restock.show', $restockOrder)
+            ->with('success', "Restock order {$restockOrder->order_code} updated successfully.");
+    }
+
     public function updateStatus(Request $request, RestockOrder $restockOrder): RedirectResponse
     {
         $validated = $request->validate([
@@ -160,14 +291,45 @@ class RestockController extends Controller
             'auto_generate_sn' => ['nullable', 'boolean'],
         ]);
 
+        $user = Auth::user();
+        $currentStatus = $restockOrder->status;
         $newStatus = $validated['status'];
         $autoGenerateSn = $request->boolean('auto_generate_sn');
 
-        // Idempotency guard: if already Completed, do not re-generate SNs
-        if ($restockOrder->status === RestockOrder::STATUS_COMPLETED && $newStatus === RestockOrder::STATUS_COMPLETED) {
+        if ($newStatus === RestockOrder::STATUS_APPROVED) {
+            abort_unless($user && ($user->isAdmin() || $user->isFinance()), 403);
+            if ($currentStatus !== RestockOrder::STATUS_PENDING) {
+                return redirect()
+                    ->route('erp.restock.show', $restockOrder)
+                    ->with('error', "Only Pending purchase orders can be approved (current: {$currentStatus}).");
+            }
+        } elseif ($newStatus === RestockOrder::STATUS_COMPLETED) {
+            abort_unless($user && ($user->isAdmin() || $user->isWarehouse()), 403);
+
+            // Idempotency guard: if already Completed, do not re-generate SNs
+            if ($currentStatus === RestockOrder::STATUS_COMPLETED) {
+                return redirect()
+                    ->route('erp.restock.show', $restockOrder)
+                    ->with('success', "Order #{$restockOrder->order_code} is already marked Completed.");
+            }
+
+            if ($currentStatus !== RestockOrder::STATUS_APPROVED) {
+                return redirect()
+                    ->route('erp.restock.show', $restockOrder)
+                    ->with('error', "Purchase order must be approved by Finance before receiving stock (current: {$currentStatus}).");
+            }
+        } elseif ($newStatus === RestockOrder::STATUS_CANCELLED) {
+            if ($currentStatus === RestockOrder::STATUS_APPROVED) {
+                abort_unless($user && ($user->isAdmin() || $user->isWarehouse()), 403);
+            } elseif ($currentStatus !== RestockOrder::STATUS_PENDING) {
+                return redirect()
+                    ->route('erp.restock.show', $restockOrder)
+                    ->with('error', "Orders in '{$currentStatus}' status cannot be cancelled.");
+            }
+        } else {
             return redirect()
                 ->route('erp.restock.show', $restockOrder)
-                ->with('success', "Order #{$restockOrder->order_code} is already marked Completed.");
+                ->with('error', "Invalid status transition from '{$currentStatus}' to '{$newStatus}'.");
         }
 
         $generatedTotal = 0;

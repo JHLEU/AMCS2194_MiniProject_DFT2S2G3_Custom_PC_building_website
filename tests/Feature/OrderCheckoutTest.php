@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\CartItem;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Models\Product;
@@ -9,6 +10,7 @@ use App\Models\SerialNumber;
 use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class OrderCheckoutTest extends TestCase
@@ -31,21 +33,55 @@ class OrderCheckoutTest extends TestCase
         $this->customer = User::where('email', 'customer@custompc.local')->firstOrFail();
     }
 
+    public function test_guest_is_prompted_to_login_before_accessing_checkout(): void
+    {
+        $this->get(route('checkout.index'))
+            ->assertRedirect(route('login'))
+            ->assertSessionHas('auth_prompt');
+
+        $this->get(route('login'))
+            ->assertOk()
+            ->assertSee('Sign in')
+            ->assertSee(route('register'));
+    }
+
     public function test_customer_can_view_checkout_screen(): void
     {
+        $this->actingAs($this->customer);
+
+        // Empty cart redirects back to shopping cart instead of fabricating a fake bundle
+        $this->get(route('checkout.index'))
+            ->assertRedirect(route('cart.index'))
+            ->assertSessionHas('error');
+
+        $cpu = Product::where('category', 'CPU')->firstOrFail();
+        CartItem::create([
+            'user_id'    => $this->customer->id,
+            'product_id' => $cpu->id,
+            'quantity'   => 1,
+        ]);
+
+        config(['services.stripe.key' => 'pk_test_x', 'services.stripe.secret' => 'sk_test_x']);
         $response = $this->get(route('checkout.index'));
 
         $response->assertOk()
             ->assertSee('<h1 class="storefront-title">', false)
-            ->assertSee('Instant Sandbox (1-Click Test)')
-            ->assertSee('Stripe Live API Gateway')
-            ->assertSee('Coming Soon');
+            ->assertSee($cpu->name)
+            ->assertSee($this->customer->email)
+            ->assertSee('Credit / Debit Card')
+            ->assertSee('disableLink: true', false)
+            ->assertDontSee('Instant Sandbox')
+            ->assertDontSee('Mock FPX');
     }
 
     public function test_customer_can_place_order_via_dummy_checkout_with_auto_sn_reservation(): void
     {
         $cpu = Product::where('name', 'AMD Ryzen 7 7800X3D')->firstOrFail();
         $gpu = Product::where('name', 'NVIDIA GeForce RTX 4070 Super 12GB')->firstOrFail();
+
+        $this->actingAs($this->customer);
+        CartItem::create(['user_id' => $this->customer->id, 'product_id' => $cpu->id, 'quantity' => 1]);
+        CartItem::create(['user_id' => $this->customer->id, 'product_id' => $gpu->id, 'quantity' => 1]);
 
         // Count initial In-Stock serial numbers
         $initialCpuInStock = SerialNumber::where('product_id', $cpu->id)->where('status', SerialNumber::STATUS_IN_STOCK)->count();
@@ -56,12 +92,13 @@ class OrderCheckoutTest extends TestCase
             'customer_phone'   => '+60 12-998 8776',
             'customer_email'   => 'marcus@example.com',
             'shipping_address' => 'Penthouse 22-A, Pavilion Suites, Bukit Bintang, 55100 Kuala Lumpur',
-            'payment_method'   => Payment::METHOD_DUMMY_SANDBOX,
+            'stripe_payment_intent_id' => 'pi_marcus',
             'items'            => [
                 ['product_id' => $cpu->id, 'quantity' => 1, 'unit_price' => 399.00],
                 ['product_id' => $gpu->id, 'quantity' => 1, 'unit_price' => 599.00],
             ],
         ];
+        $this->fakeStripePayment('pi_marcus', 99800);
 
         // 1. Submit via form POST
         $response = $this->post(route('checkout.process'), $payload);
@@ -70,13 +107,16 @@ class OrderCheckoutTest extends TestCase
         $this->assertNotNull($order);
         $this->assertSame(Order::STATUS_PAID, $order->order_status);
         $this->assertSame('998.00', (string) $order->total_selling_amount);
-        $this->assertNotNull($order->tracking_number);
+        $this->assertNull($order->tracking_number);
+
+        // Cart is cleared after checkout
+        $this->assertSame(0, CartItem::where('user_id', $this->customer->id)->count());
 
         // Payment check
         $this->assertNotNull($order->payment);
         $this->assertSame(Payment::STATUS_SUCCESS, $order->payment->payment_status);
-        $this->assertSame(Payment::METHOD_DUMMY_SANDBOX, $order->payment->payment_method);
-        $this->assertStringStartsWith('TXN-', $order->payment->transaction_id);
+        $this->assertSame(Payment::METHOD_STRIPE_MOCK, $order->payment->payment_method);
+        $this->assertSame('pi_marcus', $order->payment->transaction_id);
 
         // Serial numbers should have been reserved
         $reservedSerials = SerialNumber::where('order_id', $order->id)->get();
@@ -99,13 +139,15 @@ class OrderCheckoutTest extends TestCase
     public function test_ajax_checkout_submission_returns_json_receipt(): void
     {
         $cpu = Product::where('name', 'AMD Ryzen 7 7800X3D')->firstOrFail();
+        $this->actingAs($this->customer);
+        $this->fakeStripePayment('pi_ajax', (int) round($cpu->selling_price * 100));
 
         $response = $this->postJson(route('checkout.process'), [
             'customer_name'    => 'AJAX Customer',
             'customer_phone'   => '+60 11-2233 4455',
             'customer_email'   => 'ajax.customer@example.com',
             'shipping_address' => 'Cyberjaya Tech Park, 63000 Cyberjaya',
-            'payment_method'   => Payment::METHOD_DUMMY_CARD,
+            'stripe_payment_intent_id' => 'pi_ajax',
             'items'            => [
                 ['product_id' => $cpu->id, 'quantity' => 1, 'unit_price' => 399.00],
             ],
@@ -128,16 +170,27 @@ class OrderCheckoutTest extends TestCase
         $order = Order::where('order_number', 'ORD-20261105-002')->firstOrFail();
         $this->assertSame(Order::STATUS_ASSEMBLING, $order->order_status);
 
+        // 1. Tech advances: Assembling -> Testing -> Ready to Ship
         $this->actingAs($this->techStaff);
 
-        // Transition: Assembling -> Testing
         $this->post(route('erp.orders.status', $order), [
             'order_status' => Order::STATUS_TESTING,
         ])->assertRedirect(route('erp.orders.show', $order));
-
         $this->assertSame(Order::STATUS_TESTING, $order->fresh()->order_status);
 
-        // Transition: Testing -> Shipped
+        // Tech cannot skip straight to Shipped (403)
+        $this->post(route('erp.orders.status', $order), [
+            'order_status' => Order::STATUS_SHIPPED,
+        ])->assertStatus(403);
+
+        // Tech completes QC -> Ready to Ship (handed off to Warehouse; stays visible as read-only history)
+        $this->post(route('erp.orders.status', $order), [
+            'order_status' => Order::STATUS_READY_TO_SHIP,
+        ])->assertRedirect(route('erp.orders.show', $order));
+        $this->assertSame(Order::STATUS_READY_TO_SHIP, $order->fresh()->order_status);
+
+        // 2. Warehouse assigns shipment: Ready to Ship -> Shipped (stays visible as read-only history)
+        $this->actingAs($this->warehouseStaff);
         $this->post(route('erp.orders.status', $order), [
             'order_status'    => Order::STATUS_SHIPPED,
             'carrier'         => 'DHL Express MY',
@@ -149,10 +202,25 @@ class OrderCheckoutTest extends TestCase
         $this->assertSame('DHL Express MY', $refreshed->carrier);
         $this->assertSame('DHL-99887766MY', $refreshed->tracking_number);
 
-        // Transition: Shipped -> Completed (Reserved SNs become Sold)
+        // Warehouse can still view Shipped order as read-only history, but cannot mutate or cancel it (403)
+        $this->get(route('erp.orders.show', $order))
+            ->assertOk()
+            ->assertSee('Read-Only History')
+            ->assertDontSee('Cancel Order &amp; Release Stock', false);
         $this->post(route('erp.orders.status', $order), [
-            'order_status' => Order::STATUS_COMPLETED,
-        ])->assertRedirect(route('erp.orders.show', $order));
+            'order_status' => Order::STATUS_CANCELLED,
+        ])->assertStatus(403);
+
+        // 3. Non-owning customer cannot confirm receipt (403)
+        $otherCustomer = User::factory()->create(['role_id' => $this->customer->role_id]);
+        $this->actingAs($otherCustomer)
+            ->post(route('customer.orders.receive', $order))
+            ->assertStatus(403);
+
+        // 4. Owning Customer confirms "Order Received": Shipped -> Completed (Reserved SNs become Sold)
+        $this->actingAs($this->customer)
+            ->post(route('customer.orders.receive', $order))
+            ->assertRedirect(route('customer.orders'));
 
         $completedOrder = $order->fresh();
         $this->assertSame(Order::STATUS_COMPLETED, $completedOrder->order_status);
@@ -227,23 +295,67 @@ class OrderCheckoutTest extends TestCase
 
     public function test_erp_orders_management_accessible_to_staff_and_protected_from_customers(): void
     {
-        $order = Order::where('order_number', 'ORD-20261102-001')->firstOrFail();
+        $completedOrder = Order::where('order_number', 'ORD-20261102-001')->firstOrFail();
+        $assemblingOrder = Order::where('order_number', 'ORD-20261105-002')->firstOrFail();
+        $financeStaff = User::where('email', 'finance@custompc.local')->firstOrFail();
 
-        // Customer receives 403
+        // Customer & Finance receive 403 on ERP orders queue
         $this->actingAs($this->customer)->get(route('erp.orders.index'))->assertStatus(403);
-        $this->actingAs($this->customer)->get(route('erp.orders.show', $order))->assertStatus(403);
+        $this->actingAs($this->customer)->get(route('erp.orders.show', $completedOrder))->assertStatus(403);
+        $this->actingAs($financeStaff)->get(route('erp.orders.index'))->assertStatus(403);
 
-        // Staff can access
-        $this->actingAs($this->admin)->get(route('erp.orders.index'))->assertOk()->assertSee('Orders Queue');
-        $this->actingAs($this->warehouseStaff)->get(route('erp.orders.index'))->assertOk();
-        $this->actingAs($this->techStaff)->get(route('erp.orders.show', $order))->assertOk()->assertSee($order->order_number);
+        // Admin sees all orders + financials
+        $this->actingAs($this->admin)->get(route('erp.orders.index'))
+            ->assertOk()
+            ->assertSee('Orders Queue')
+            ->assertSee('Total Valid Revenue');
+
+        // Tech sees Assembling + past Completed order as read-only history without financial columns
+        $this->actingAs($this->techStaff)->get(route('erp.orders.index'))
+            ->assertOk()
+            ->assertSee($assemblingOrder->order_number)
+            ->assertSee($completedOrder->order_number)
+            ->assertDontSee('Total Valid Revenue');
+        $this->actingAs($this->techStaff)->get(route('erp.orders.show', $assemblingOrder))
+            ->assertOk()
+            ->assertDontSee('Financials &amp; Margin Breakdown', false);
+        $this->actingAs($this->techStaff)->get(route('erp.orders.show', $completedOrder))
+            ->assertOk()
+            ->assertSee('Read-Only History')
+            ->assertDontSee('Financials &amp; Margin Breakdown', false)
+            ->assertDontSee('Cancel Order &amp; Release Stock', false);
+        $this->actingAs($this->techStaff)->post(route('erp.orders.status', $completedOrder), [
+            'order_status' => Order::STATUS_CANCELLED,
+        ])->assertStatus(403);
+
+        // Warehouse sees Ready to Ship + past Shipped/Completed orders without financials, and cannot view Assembling orders
+        $this->actingAs($this->warehouseStaff)->get(route('erp.orders.index'))
+            ->assertOk()
+            ->assertSee($completedOrder->order_number)
+            ->assertDontSee($assemblingOrder->order_number)
+            ->assertDontSee('Total Valid Revenue');
+        $this->actingAs($this->warehouseStaff)->get(route('erp.orders.show', $completedOrder))
+            ->assertOk()
+            ->assertSee('Read-Only History')
+            ->assertDontSee('Financials &amp; Margin Breakdown', false);
+        $this->actingAs($this->warehouseStaff)->get(route('erp.orders.show', $assemblingOrder))->assertStatus(403);
     }
 
     public function test_erp_staff_can_update_order_shipping_consignment(): void
     {
         $order = Order::where('order_number', 'ORD-20261105-002')->firstOrFail();
+        $order->update(['order_status' => Order::STATUS_READY_TO_SHIP, 'tracking_number' => null, 'carrier' => null]);
 
         $this->actingAs($this->warehouseStaff);
+
+        // Warehouse can revert Ready to Ship -> Testing
+        $this->post(route('erp.orders.status', $order), [
+            'order_status' => Order::STATUS_TESTING,
+        ])->assertRedirect(route('erp.orders.index'));
+        $this->assertSame(Order::STATUS_TESTING, $order->fresh()->order_status);
+
+        // Move back to Ready to Ship and assign shipment via shipping endpoint
+        $order->refresh()->update(['order_status' => Order::STATUS_READY_TO_SHIP]);
 
         $response = $this->post(route('erp.orders.shipping', $order), [
             'carrier'         => 'Ninja Van Cargo',
@@ -253,6 +365,7 @@ class OrderCheckoutTest extends TestCase
         $response->assertRedirect(route('erp.orders.show', $order));
 
         $updated = $order->fresh();
+        $this->assertSame(Order::STATUS_SHIPPED, $updated->order_status);
         $this->assertSame('Ninja Van Cargo', $updated->carrier);
         $this->assertSame('NINJA-887766MY', $updated->tracking_number);
     }
@@ -261,13 +374,15 @@ class OrderCheckoutTest extends TestCase
     {
         $product = Product::firstOrFail();
         $this->assertGreaterThan(1.00, (float) $product->selling_price);
+        $this->actingAs($this->customer);
+        $this->fakeStripePayment('pi_tamper', (int) round($product->selling_price * 200));
 
         $payload = [
             'customer_name'    => 'Security Tester',
             'customer_phone'   => '+60 12-345 6789',
             'customer_email'   => 'tester@security.org',
             'shipping_address' => '404 Pentest Lane, Cyberjaya',
-            'payment_method'   => Payment::METHOD_DUMMY_SANDBOX,
+            'stripe_payment_intent_id' => 'pi_tamper',
             'items'            => [
                 [
                     'product_id' => $product->id,
@@ -308,5 +423,209 @@ class OrderCheckoutTest extends TestCase
 
         $afterSerialsCount = SerialNumber::where('order_id', $order->id)->count();
         $this->assertSame($initialSerialsCount, $afterSerialsCount);
+    }
+
+    public function test_hardware_catalog_order_skips_bench_assembly_while_pc_builder_order_includes_it(): void
+    {
+        $cpu = Product::where('category', 'CPU')->firstOrFail();
+        $gpu = Product::where('category', 'GPU')->firstOrFail();
+
+        // 1. Hardware Catalog component order -> requires_assembly = false (Paid -> Testing -> Ready to Ship)
+        $this->actingAs($this->customer);
+        $this->post(route('cart.add'), [
+            'product_id' => $gpu->id,
+            'quantity'   => 1,
+        ])->assertRedirect(route('cart.index'));
+
+        $this->fakeStripePayment('pi_catalog', (int) round($gpu->selling_price * 100));
+        $this->post(route('checkout.process'), [
+            'customer_name'    => 'Catalog Buyer',
+            'customer_phone'   => '+60 12-555 0101',
+            'customer_email'   => 'catalog.buyer@example.com',
+            'shipping_address' => '101 Jalan Hardware, Kuala Lumpur',
+            'stripe_payment_intent_id' => 'pi_catalog',
+            'items'            => [
+                ['product_id' => $gpu->id, 'quantity' => 1],
+            ],
+        ])->assertRedirect();
+
+        $catalogOrder = Order::where('customer_email', 'catalog.buyer@example.com')->firstOrFail();
+        $this->assertFalse($catalogOrder->requires_assembly);
+        $this->assertSame(Order::STATUS_PAID, $catalogOrder->order_status);
+
+        // Public tracker hides Bench Assembly stage for catalog component orders
+        $this->get(route('orders.track', ['query' => $catalogOrder->order_number]))
+            ->assertOk()
+            ->assertSee('Testing &amp; QC', false)
+            ->assertDontSee('Bench Assembly');
+
+        // Tech sees "Move to QC & Component Testing" (not "Start Bench Assembly") and cannot enter Assembling (422)
+        $this->actingAs($this->techStaff);
+        $this->get(route('erp.orders.show', $catalogOrder))
+            ->assertOk()
+            ->assertSee('Move to QC &amp; Component Testing', false)
+            ->assertDontSee('Start Bench Assembly');
+
+        $this->post(route('erp.orders.status', $catalogOrder), [
+            'order_status' => Order::STATUS_ASSEMBLING,
+        ])->assertStatus(422);
+
+        $this->post(route('erp.orders.status', $catalogOrder), [
+            'order_status' => Order::STATUS_TESTING,
+        ])->assertRedirect(route('erp.orders.show', $catalogOrder));
+        $this->assertSame(Order::STATUS_TESTING, $catalogOrder->fresh()->order_status);
+
+        $this->post(route('erp.orders.status', $catalogOrder), [
+            'order_status' => Order::STATUS_READY_TO_SHIP,
+        ])->assertRedirect(route('erp.orders.show', $catalogOrder));
+        $this->assertSame(Order::STATUS_READY_TO_SHIP, $catalogOrder->fresh()->order_status);
+
+        // Warehouse sees "Revert to Testing" (not "Revert to Bench Assembly") and cannot revert to Assembling (422)
+        $this->actingAs($this->warehouseStaff);
+        $this->get(route('erp.orders.show', $catalogOrder))
+            ->assertOk()
+            ->assertSee('Revert to Testing', false)
+            ->assertDontSee('Revert to Bench Assembly');
+
+        $this->post(route('erp.orders.status', $catalogOrder), [
+            'order_status' => Order::STATUS_ASSEMBLING,
+        ])->assertStatus(422);
+
+        $this->post(route('erp.orders.status', $catalogOrder), [
+            'order_status' => Order::STATUS_TESTING,
+        ])->assertRedirect(route('erp.orders.index'));
+        $this->assertSame(Order::STATUS_TESTING, $catalogOrder->fresh()->order_status);
+
+        // 2. PC Builder order -> requires_assembly = true (Paid -> Assembling -> Testing -> Ready to Ship)
+        $this->actingAs($this->customer);
+        $this->post(route('builder.checkout'), [
+            'product_ids' => [$cpu->id, $gpu->id],
+        ])->assertRedirect(route('cart.index'));
+
+        $this->fakeStripePayment('pi_build', (int) round(($cpu->selling_price + $gpu->selling_price) * 100));
+        $this->post(route('checkout.process'), [
+            'customer_name'    => 'Builder Buyer',
+            'customer_phone'   => '+60 12-555 0202',
+            'customer_email'   => 'builder.buyer@example.com',
+            'shipping_address' => '202 Jalan Rig, Kuala Lumpur',
+            'stripe_payment_intent_id' => 'pi_build',
+            'items'            => [
+                ['product_id' => $cpu->id, 'quantity' => 1],
+                ['product_id' => $gpu->id, 'quantity' => 1],
+            ],
+        ])->assertRedirect();
+
+        $buildOrder = Order::where('customer_email', 'builder.buyer@example.com')->firstOrFail();
+        $this->assertTrue($buildOrder->requires_assembly);
+
+        $this->get(route('orders.track', ['query' => $buildOrder->order_number]))
+            ->assertOk()
+            ->assertSee('Bench Assembly');
+
+        // Tech cannot skip straight from Paid -> Testing on a PC Build order (403)
+        $this->actingAs($this->techStaff);
+        $this->post(route('erp.orders.status', $buildOrder), [
+            'order_status' => Order::STATUS_TESTING,
+        ])->assertStatus(403);
+
+        $this->post(route('erp.orders.status', $buildOrder), [
+            'order_status' => Order::STATUS_ASSEMBLING,
+        ])->assertRedirect(route('erp.orders.show', $buildOrder));
+        $this->assertSame(Order::STATUS_ASSEMBLING, $buildOrder->fresh()->order_status);
+    }
+
+    private function fakeStripePayment(string $intentId, int $amountSen): void
+    {
+        config(['services.stripe.key' => 'pk_test_x', 'services.stripe.secret' => 'sk_test_x']);
+        Http::fake(['api.stripe.com/v1/payment_intents/' . $intentId => Http::response([
+            'id'              => $intentId,
+            'status'          => 'succeeded',
+            'amount_received' => $amountSen,
+            'metadata'        => ['user_id' => (string) $this->customer->id],
+        ])]);
+    }
+
+    private function stripeCheckoutPayload(Product $cpu, string $intentId): array
+    {
+        return [
+            'customer_name'            => 'Stripe Tester',
+            'customer_phone'           => '+60 12-111 2222',
+            'customer_email'           => 'stripe@example.com',
+            'shipping_address'         => '1 Jalan Test, 50000 Kuala Lumpur',
+            'stripe_payment_intent_id' => $intentId,
+            'items'                    => [['product_id' => $cpu->id, 'quantity' => 1]],
+        ];
+    }
+
+    public function test_stripe_intent_is_created_with_server_side_cart_total(): void
+    {
+        config(['services.stripe.key' => 'pk_test_x', 'services.stripe.secret' => 'sk_test_x']);
+        Http::fake(['api.stripe.com/v1/payment_intents' => Http::response(['client_secret' => 'pi_123_secret_abc'])]);
+
+        $cpu = Product::where('category', 'CPU')->firstOrFail();
+        $this->actingAs($this->customer);
+        CartItem::create(['user_id' => $this->customer->id, 'product_id' => $cpu->id, 'quantity' => 2]);
+
+        $this->postJson(route('checkout.stripe-intent'))
+            ->assertOk()
+            ->assertJson(['client_secret' => 'pi_123_secret_abc']);
+
+        Http::assertSent(fn ($request) => $request['amount'] === (int) round($cpu->selling_price * 200)
+            && $request['currency'] === 'myr'
+            && ! isset($request['payment_method_types'])
+            && $request['automatic_payment_methods'] === ['enabled' => 'true', 'allow_redirects' => 'never']
+            && $request->hasHeader('Authorization', 'Bearer sk_test_x'));
+    }
+
+    public function test_verified_stripe_payment_creates_paid_order_with_intent_id(): void
+    {
+        config(['services.stripe.key' => 'pk_test_x', 'services.stripe.secret' => 'sk_test_x']);
+        $cpu = Product::where('category', 'CPU')->firstOrFail();
+
+        Http::fake(['api.stripe.com/v1/payment_intents/pi_ok' => Http::response([
+            'id'              => 'pi_ok',
+            'status'          => 'succeeded',
+            'amount_received' => (int) round($cpu->selling_price * 100),
+            'metadata'        => ['user_id' => (string) $this->customer->id],
+        ])]);
+
+        $this->actingAs($this->customer);
+        $this->post(route('checkout.process'), $this->stripeCheckoutPayload($cpu, 'pi_ok'))->assertRedirect();
+
+        $order = Order::where('customer_email', 'stripe@example.com')->firstOrFail();
+        $this->assertSame(Order::STATUS_PAID, $order->order_status);
+        $this->assertSame(Payment::METHOD_STRIPE_MOCK, $order->payment->payment_method);
+        $this->assertSame('pi_ok', $order->payment->transaction_id);
+
+        // Same PaymentIntent cannot be reused for a second order
+        $this->post(route('checkout.process'), $this->stripeCheckoutPayload($cpu, 'pi_ok'))
+            ->assertSessionHasErrors('payment_method');
+        $this->assertSame(1, Order::where('customer_email', 'stripe@example.com')->count());
+    }
+
+    public function test_unverified_stripe_payment_is_rejected(): void
+    {
+        config(['services.stripe.key' => 'pk_test_x', 'services.stripe.secret' => 'sk_test_x']);
+        $cpu = Product::where('category', 'CPU')->firstOrFail();
+
+        Http::fake([
+            'api.stripe.com/v1/payment_intents/pi_unpaid' => Http::response([
+                'status' => 'requires_payment_method', 'amount_received' => 0,
+                'metadata' => ['user_id' => (string) $this->customer->id],
+            ]),
+            'api.stripe.com/v1/payment_intents/pi_cheap' => Http::response([
+                'status' => 'succeeded', 'amount_received' => 100,
+                'metadata' => ['user_id' => (string) $this->customer->id],
+            ]),
+        ]);
+
+        $this->actingAs($this->customer);
+
+        foreach (['', 'pi_unpaid', 'pi_cheap'] as $intentId) {
+            $this->post(route('checkout.process'), $this->stripeCheckoutPayload($cpu, $intentId))
+                ->assertSessionHasErrors('payment_method');
+        }
+
+        $this->assertSame(0, Order::where('customer_email', 'stripe@example.com')->count());
     }
 }

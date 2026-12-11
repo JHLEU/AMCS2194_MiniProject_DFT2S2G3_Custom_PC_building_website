@@ -125,18 +125,21 @@ class FinanceCashflowTest extends TestCase
         }
     }
 
-    public function test_erp_financial_views_accessible_to_admin_and_blocked_for_others(): void
+    public function test_erp_financial_views_accessible_to_admin_and_finance_only(): void
     {
+        $financeStaff = User::where('email', 'finance@custompc.local')->firstOrFail();
+
         $routes = [
             route('erp.finance.index'),
             route('erp.finance.pnl'),
             route('erp.finance.cashflow'),
+            route('erp.inventory.costing'),
         ];
 
         foreach ($routes as $url) {
-            // Guest redirected
+            // Guest gets stealth 404
             Auth::logout();
-            $this->get($url)->assertRedirect(route('login'));
+            $this->get($url)->assertNotFound();
 
             // Customer forbidden
             $this->actingAs($this->customer)->get($url)->assertStatus(403);
@@ -144,10 +147,11 @@ class FinanceCashflowTest extends TestCase
             // Tech staff forbidden
             $this->actingAs($this->techStaff)->get($url)->assertStatus(403);
 
-            // Warehouse staff forbidden from executive P&L
+            // Warehouse staff forbidden from financial & costing views
             $this->actingAs($this->warehouseStaff)->get($url)->assertStatus(403);
 
-            // Admin granted
+            // Finance staff & Admin granted
+            $this->actingAs($financeStaff)->get($url)->assertOk();
             $this->actingAs($this->admin)->get($url)->assertOk();
         }
     }

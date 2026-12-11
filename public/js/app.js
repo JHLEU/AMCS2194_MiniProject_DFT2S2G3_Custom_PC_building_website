@@ -55,12 +55,29 @@ $(function () {
         });
     }
 
-    // 5. Restock Order Dynamic Item Builder
+    // 5. Restock Order Dynamic Item Builder (Category -> Brand -> Component)
     const $restockForm = $('#restock-order-form');
     const $restockSupplierSelect = $('#restock-supplier-select');
     const $restockItemsContainer = $('#restock-items-table-body');
     const $grandTotal = $('#restock-grand-total');
-    let currentSupplierProducts = [];
+    let supplierMappingsById = {};
+    let catalogProducts = [];
+    let catalogCategories = [];
+    let nextRestockRowIndex = $restockItemsContainer.length ? $restockItemsContainer.children().length : 0;
+
+    try {
+        const rawCatalog = $('#restock-catalog-json').text();
+        if (rawCatalog) catalogProducts = JSON.parse(rawCatalog);
+    } catch (_) {
+        catalogProducts = [];
+    }
+
+    try {
+        const rawCategories = $('#restock-categories-json').text();
+        if (rawCategories) catalogCategories = JSON.parse(rawCategories);
+    } catch (_) {
+        catalogCategories = [];
+    }
 
     function updateGrandTotal() {
         let total = 0;
@@ -73,104 +90,213 @@ $(function () {
     function loadSupplierProducts(supplierId) {
         const baseUrl = $restockForm.data('supplier-products-url');
         if (!supplierId || !baseUrl) {
-            currentSupplierProducts = [];
+            supplierMappingsById = {};
             return $.Deferred().resolve().promise();
         }
 
         return $.getJSON(baseUrl, { supplier_id: supplierId })
             .done(function (data) {
-                currentSupplierProducts = (data.success && Array.isArray(data.products)) ? data.products : [];
+                const map = {};
+                if (data.success && Array.isArray(data.products)) {
+                    $.each(data.products, function (_, item) {
+                        map[Number(item.product_id)] = item;
+                    });
+                }
+                supplierMappingsById = map;
             })
             .fail(function () {
-                currentSupplierProducts = [];
+                supplierMappingsById = {};
             });
     }
 
-    function appendRestockRow(preselectedProductId) {
-        const rowIndex = $restockItemsContainer.children().length;
+    function recalcRestockRow($row) {
+        const q = parseInt($row.find('.item-qty').val(), 10) || 0;
+        const c = parseFloat($row.find('.item-cost').val()) || 0;
+        $row.find('.item-subtotal-input').val((q * c).toFixed(2));
+        updateGrandTotal();
+    }
 
-        let productOptionsHtml = '<option value="">-- Choose Hardware Product --</option>';
-        if (currentSupplierProducts.length > 0) {
-            $.each(currentSupplierProducts, function (_, p) {
-                const selectedAttr = Number(p.product_id) === Number(preselectedProductId) ? 'selected' : '';
-                productOptionsHtml += `<option value="${esc(p.product_id)}" data-price="${esc(p.agreed_unit_price)}" ${selectedAttr}>${esc(p.product_name)} (${esc(p.product_category)}) - Agreed: RM ${Number(p.agreed_unit_price).toFixed(2)}</option>`;
-            });
-        } else if ($('#global-products-template').length) {
-            productOptionsHtml = $('#global-products-template').html();
-        }
+    function getBrandsForCategory(category) {
+        if (!category) return [];
+        const seen = {};
+        const brands = [];
+        $.each(catalogProducts, function (_, p) {
+            if (p.category === category && p.brand && !seen[p.brand]) {
+                seen[p.brand] = true;
+                brands.push(p.brand);
+            }
+        });
+        return brands.sort();
+    }
+
+    function getComponentsFor(category, brand) {
+        if (!category || !brand) return [];
+        return $.grep(catalogProducts, function (p) {
+            return p.category === category && p.brand === brand;
+        });
+    }
+
+    function buildComponentOptionsHtml(category, brand, selectedProductId) {
+        const components = getComponentsFor(category, brand);
+        let html = '<option value="">-- Choose Component --</option>';
+        $.each(components, function (_, p) {
+            const mapping = supplierMappingsById[Number(p.id)];
+            const unitPrice = mapping ? Number(mapping.agreed_unit_price) : Number(p.cost_price);
+            const priceLabel = mapping
+                ? `Agreed: RM ${unitPrice.toFixed(2)}` + (mapping.supplier_sku ? ` (${esc(mapping.supplier_sku)})` : '')
+                : `Catalog: RM ${unitPrice.toFixed(2)}`;
+            const selectedAttr = Number(p.id) === Number(selectedProductId) ? 'selected' : '';
+            html += `<option value="${esc(p.id)}" data-price="${unitPrice.toFixed(2)}" ${selectedAttr}>${esc(p.name)} - ${priceLabel}</option>`;
+        });
+        return html;
+    }
+
+    function refreshAllRowComponentPricing(applyAgreedPrices) {
+        $restockItemsContainer.children('tr').each(function () {
+            const $row = $(this);
+            const category = $row.find('.item-category-select').val();
+            const brand = $row.find('.item-brand-select').val();
+            const $prodSelect = $row.find('.product-select');
+            const currentProdId = $prodSelect.val();
+
+            if (!category || !brand || $prodSelect.prop('disabled')) {
+                return;
+            }
+
+            $prodSelect.html(buildComponentOptionsHtml(category, brand, currentProdId));
+
+            if (applyAgreedPrices && currentProdId) {
+                const mapping = supplierMappingsById[Number(currentProdId)];
+                if (mapping) {
+                    $row.find('.item-cost').val(Number(mapping.agreed_unit_price).toFixed(2));
+                    recalcRestockRow($row);
+                }
+            }
+        });
+    }
+
+    function appendRestockRow() {
+        const rowIndex = nextRestockRowIndex++;
+        let categoryOptions = '<option value="">-- Category --</option>';
+        $.each(catalogCategories, function (_, cat) {
+            categoryOptions += `<option value="${esc(cat)}">${esc(cat)}</option>`;
+        });
 
         const $row = $(`
             <tr>
-                <td>
-                    <select name="items[${rowIndex}][product_id]" class="form-input product-select" required>
-                        ${productOptionsHtml}
+                <td style="width: 160px;">
+                    <select class="form-input item-category-select" aria-label="Category">
+                        ${categoryOptions}
                     </select>
                 </td>
-                <td style="width: 130px;">
+                <td style="width: 160px;">
+                    <select class="form-input item-brand-select" aria-label="Brand" disabled>
+                        <option value="">-- Select Category --</option>
+                    </select>
+                </td>
+                <td style="min-width: 240px;">
+                    <select name="items[${rowIndex}][product_id]" class="form-input product-select" aria-label="Hardware Component" required disabled>
+                        <option value="">-- Select Brand --</option>
+                    </select>
+                </td>
+                <td style="width: 110px;">
                     <input type="number" name="items[${rowIndex}][quantity]" class="form-input item-qty" min="1" value="1" required>
                 </td>
-                <td style="width: 170px;">
+                <td style="width: 145px;">
                     <input type="number" step="0.01" name="items[${rowIndex}][unit_cost]" class="form-input item-cost" min="0" value="0.00" required>
                 </td>
-                <td style="width: 170px;">
+                <td style="width: 145px;">
                     <input type="number" step="0.01" class="form-input item-subtotal-input" value="0.00" readonly style="opacity: 0.85; font-weight: 600;">
                 </td>
-                <td style="width: 50px; text-align: center;">
+                <td style="width: 48px; text-align: center;">
                     <button type="button" class="btn btn-outline btn-sm remove-row-btn" style="color: var(--danger);" title="Remove Line">&times;</button>
                 </td>
             </tr>
         `);
 
         $restockItemsContainer.append($row);
+        recalcRestockRow($row);
+    }
 
-        const $prodSelect = $row.find('.product-select');
-        const $qty = $row.find('.item-qty');
-        const $cost = $row.find('.item-cost');
-        const $subtotal = $row.find('.item-subtotal-input');
+    if ($restockItemsContainer.length) {
+        $restockItemsContainer.on('change', '.item-category-select', function () {
+            const $row = $(this).closest('tr');
+            const category = $(this).val();
+            const $brandSelect = $row.find('.item-brand-select');
+            const $prodSelect = $row.find('.product-select');
 
-        function applyAgreedPrice() {
-            const agreed = $prodSelect.find('option:selected').data('price');
-            if (agreed !== undefined && agreed !== '') {
-                $cost.val(parseFloat(agreed).toFixed(2));
+            if (!category) {
+                $brandSelect.html('<option value="">-- Select Category --</option>').prop('disabled', true);
+            } else {
+                let brandHtml = '<option value="">-- Brand --</option>';
+                $.each(getBrandsForCategory(category), function (_, brand) {
+                    brandHtml += `<option value="${esc(brand)}">${esc(brand)}</option>`;
+                });
+                $brandSelect.html(brandHtml).prop('disabled', false);
             }
-        }
 
-        function recalcRow() {
-            const q = parseInt($qty.val(), 10) || 0;
-            const c = parseFloat($cost.val()) || 0;
-            $subtotal.val((q * c).toFixed(2));
-            updateGrandTotal();
-        }
-
-        $prodSelect.on('change', function () {
-            applyAgreedPrice();
-            recalcRow();
-        });
-        $qty.add($cost).on('input', recalcRow);
-        $row.find('.remove-row-btn').on('click', function () {
-            $row.remove();
-            updateGrandTotal();
+            $prodSelect.html('<option value="">-- Select Brand --</option>').prop('disabled', true);
+            $row.find('.item-cost').val('0.00');
+            recalcRestockRow($row);
         });
 
-        if ($prodSelect.val()) {
-            applyAgreedPrice();
-        }
-        recalcRow();
+        $restockItemsContainer.on('change', '.item-brand-select', function () {
+            const $row = $(this).closest('tr');
+            const category = $row.find('.item-category-select').val();
+            const brand = $(this).val();
+            const $prodSelect = $row.find('.product-select');
+
+            if (!category || !brand) {
+                $prodSelect.html('<option value="">-- Select Brand --</option>').prop('disabled', true);
+            } else {
+                $prodSelect.html(buildComponentOptionsHtml(category, brand, 0)).prop('disabled', false);
+            }
+
+            $row.find('.item-cost').val('0.00');
+            recalcRestockRow($row);
+        });
+
+        $restockItemsContainer.on('change', '.product-select', function () {
+            const $row = $(this).closest('tr');
+            const agreed = $(this).find('option:selected').data('price');
+            if (agreed !== undefined && agreed !== '') {
+                $row.find('.item-cost').val(parseFloat(agreed).toFixed(2));
+            } else {
+                $row.find('.item-cost').val('0.00');
+            }
+            recalcRestockRow($row);
+        });
+
+        $restockItemsContainer.on('input', '.item-qty, .item-cost', function () {
+            recalcRestockRow($(this).closest('tr'));
+        });
+
+        $restockItemsContainer.on('click', '.remove-row-btn', function () {
+            $(this).closest('tr').remove();
+            updateGrandTotal();
+        });
     }
 
     if ($restockSupplierSelect.length && $restockItemsContainer.length) {
-        const preselectedProd = parseInt($restockForm.data('preselected-product') || 0, 10);
+        const isEditMode = $restockForm.data('mode') === 'edit';
         loadSupplierProducts($restockSupplierSelect.val()).always(function () {
-            appendRestockRow(preselectedProd);
+            if ($restockItemsContainer.children().length === 0) {
+                appendRestockRow();
+            } else {
+                refreshAllRowComponentPricing(!isEditMode);
+                updateGrandTotal();
+            }
         });
 
         $restockSupplierSelect.on('change', function () {
-            loadSupplierProducts($(this).val());
+            loadSupplierProducts($(this).val()).always(function () {
+                refreshAllRowComponentPricing(true);
+            });
         });
     }
 
     $('#add-restock-item-btn').on('click', function () {
-        if ($restockItemsContainer.length) appendRestockRow(0);
+        if ($restockItemsContainer.length) appendRestockRow();
     });
 
     // 6. Default cost auto-fill (Serial Number registration & Supplier mapping forms)
@@ -188,152 +314,4 @@ $(function () {
             $('#mapping-price-input').val(parseFloat(defaultCost).toFixed(2));
         }
     });
-
-    // 7. ERP Compatibility & Performance Test Bench (live AJAX re-evaluation)
-    const $compatForm = $('#compatibilityForm');
-
-    if ($compatForm.length) {
-        const evaluateUrl = $compatForm.data('evaluate-url');
-        let pendingRequest = 0;
-
-        function renderStatus(status) {
-            const map = {
-                compatible: ['var(--success)', '✔ Compatible'],
-                warning: ['var(--warning)', '⚠ Compatible (Warnings)'],
-                incompatible: ['var(--danger)', '✖ Conflict Detected']
-            };
-            const [color, label] = map[status] || map.incompatible;
-            $('#compatStatusVal').html(
-                `<div class="stat-val" style="color: ${color}; font-size: 1.35rem;">${label}</div>`
-            );
-        }
-
-        function renderPricing(pricing) {
-            $('#liveTotalPrice').text('RM ' + formatMoney(pricing.estimated_total_price));
-            $('#livePriceInfo').html(
-                `${pricing.component_count} components &bull; ${pricing.all_in_stock ? 'All In-Stock' : 'Stock Deficit'}`
-            );
-        }
-
-        function renderIssues(errors, warnings) {
-            let html = '';
-
-            if (!errors.length && !warnings.length) {
-                html += `<div class="alert alert-success" style="margin-bottom: 16px;">
-                    <strong>✔ All Hardware Compatibility Checks Passed!</strong><br>
-                    CPU socket type matches Motherboard socket type, and RAM generation (DDR4/DDR5) is compatible.
-                </div>`;
-            }
-
-            if (errors.length) {
-                html += `<div style="margin-bottom: 16px;">
-                    <div style="font-size: 0.85rem; font-weight: 700; color: var(--danger); margin-bottom: 8px; text-transform: uppercase;">
-                        ❌ Critical Compatibility Conflicts (${errors.length})
-                    </div>`;
-                $.each(errors, function (_, e) {
-                    html += `<div class="alert alert-danger" style="margin-bottom: 8px;"><strong>[${esc(e.code)}]</strong> ${esc(e.message)}</div>`;
-                });
-                html += '</div>';
-            }
-
-            if (warnings.length) {
-                html += `<div style="margin-bottom: 16px;">
-                    <div style="font-size: 0.85rem; font-weight: 700; color: var(--warning); margin-bottom: 8px; text-transform: uppercase;">
-                        ⚠️ Advisory Warnings (${warnings.length})
-                    </div>`;
-                $.each(warnings, function (_, w) {
-                    html += `<div class="alert" style="background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.35); color: #fcd34d; margin-bottom: 8px; padding: 12px; border-radius: 8px;"><strong>[${esc(w.code)}]</strong> ${esc(w.message)}</div>`;
-                });
-                html += '</div>';
-            }
-
-            $('#compatIssues').html(html);
-        }
-
-        function renderComponents(components) {
-            const rows = $.map(components, function (part) {
-                let compat = '';
-                if (part.socket_type) compat += `<span class="badge badge-secondary">${esc(part.socket_type)}</span> `;
-                if (part.ram_type) compat += `<span class="badge badge-primary">${esc(part.ram_type)}</span>`;
-                if (!compat) compat = '<span style="color: var(--text-muted);">—</span>';
-
-                const scoreHtml = (part.performance_score && part.performance_score > 0)
-                    ? `<strong style="color: var(--success);">${part.performance_score} / 100</strong>`
-                    : '<span style="color: var(--text-muted);">—</span>';
-
-                const stock = part.in_stock_count > 0
-                    ? `<span class="badge badge-success">${part.in_stock_count} In-Stock</span>`
-                    : '<span class="badge badge-danger">Out of Stock</span>';
-
-                return `<tr>
-                    <td><span class="badge badge-info">${esc(part.category)}</span></td>
-                    <td style="font-weight: 600;">${esc(part.name)}</td>
-                    <td>${compat}</td>
-                    <td>${scoreHtml}</td>
-                    <td>${stock}</td>
-                    <td>RM ${formatMoney(part.selling_price)}</td>
-                </tr>`;
-            });
-            $('#compatComponentsBody').html(rows.join(''));
-        }
-
-        function renderPerformance(report) {
-            if (!report) return;
-
-            $('#liveOverallScore').text((report.overall_score || 0) + ' / 100');
-            $('#liveVerdictInfo').text(report.verdict || '');
-            $('#bnCpuScore').text((report.cpu_processing_power || 0) + ' / 100');
-            $('#bnCpuName').text(report.cpu_name || '—');
-            $('#bnGpuScore').text((report.gpu_performance || 0) + ' / 100');
-            $('#bnGpuName').text(report.gpu_name || '—');
-            $('#bnRamScore').text((report.memory || 0) + ' / 100');
-            $('#bnRamName').text(report.ram_name || '—');
-            $('#bnStorageScore').text((report.storage || 0) + ' / 100');
-            $('#bnStorageName').text(report.storage_name || '—');
-            $('#bnAdvice').text(report.advice || '');
-        }
-
-        function runEvaluation() {
-            const requestId = ++pendingRequest;
-            const productIds = [];
-            $compatForm.find('.component-selector').each(function () {
-                if ($(this).val()) productIds.push(parseInt($(this).val(), 10));
-            });
-
-            history.replaceState(null, '', '?' + $compatForm.serialize());
-            $('#compatLoading').show();
-
-            $.ajax({
-                url: evaluateUrl,
-                method: 'POST',
-                contentType: 'application/json',
-                dataType: 'json',
-                data: JSON.stringify({ product_ids: productIds })
-            })
-                .done(function (evaluation) {
-                    if (requestId !== pendingRequest) return;
-
-                    renderStatus(evaluation.status);
-                    renderPricing(evaluation.pricing);
-                    renderIssues(evaluation.errors, evaluation.warnings);
-                    renderComponents(evaluation.components);
-                    renderPerformance(evaluation.performance);
-                })
-                .fail(function () {
-                    if (requestId !== pendingRequest) return;
-                    $('#compatIssues').html(
-                        '<div class="alert alert-danger" style="margin-bottom: 16px;">Could not reach the compatibility engine. Please try again.</div>'
-                    );
-                })
-                .always(function () {
-                    if (requestId === pendingRequest) $('#compatLoading').hide();
-                });
-        }
-
-        $compatForm.on('change', 'select', runEvaluation);
-        $compatForm.on('submit', function (e) {
-            e.preventDefault();
-            runEvaluation();
-        });
-    }
 });

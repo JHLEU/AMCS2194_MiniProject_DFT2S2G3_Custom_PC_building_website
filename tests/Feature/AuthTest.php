@@ -21,8 +21,10 @@ class AuthTest extends TestCase
     public function test_can_view_login_page(): void
     {
         $response = $this->get(route('login'));
-        $response->assertStatus(200);
-        $response->assertSee('Sign in');
+        $response->assertStatus(200)
+            ->assertSee('Sign in')
+            ->assertDontSee('DEVELOPMENT LOGINS')
+            ->assertDontSee('customer@custompc.local');
     }
 
     public function test_can_view_register_page(): void
@@ -51,26 +53,19 @@ class AuthTest extends TestCase
         $this->assertTrue($user->isCustomer());
     }
 
-    public function test_admin_can_login_with_email_and_redirects_to_erp(): void
+    public function test_staff_cannot_login_through_customer_storefront_login(): void
     {
-        $response = $this->post(route('login.post'), [
-            'login' => 'admin@custompc.local',
-            'password' => 'password123',
-        ]);
+        foreach (['admin@custompc.local', 'warehouse_staff'] as $staffLogin) {
+            $response = $this->post(route('login.post'), [
+                'login' => $staffLogin,
+                'password' => 'password123',
+            ]);
 
-        $response->assertRedirect(route('erp.dashboard'));
-        $this->assertAuthenticated();
-    }
-
-    public function test_staff_can_login_with_username_and_redirects_to_erp(): void
-    {
-        $response = $this->post(route('login.post'), [
-            'login' => 'warehouse_staff',
-            'password' => 'password123',
-        ]);
-
-        $response->assertRedirect(route('erp.dashboard'));
-        $this->assertAuthenticated();
+            $response->assertSessionHasErrors([
+                'login' => 'Invalid credentials. Please verify your username/email and password.',
+            ]);
+            $this->assertGuest();
+        }
     }
 
     public function test_customer_login_redirects_to_home(): void
@@ -109,11 +104,13 @@ class AuthTest extends TestCase
     public function test_invalid_password_fails_authentication(): void
     {
         $response = $this->post(route('login.post'), [
-            'login' => 'admin@custompc.local',
+            'login' => 'customer@custompc.local',
             'password' => 'wrongpassword',
         ]);
 
-        $response->assertSessionHasErrors('login');
+        $response->assertSessionHasErrors([
+            'login' => 'Invalid credentials. Please verify your username/email and password.',
+        ]);
         $this->assertGuest();
     }
 

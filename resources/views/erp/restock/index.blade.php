@@ -30,7 +30,9 @@
 
     <div style="display: flex; gap: 8px;">
         <a href="{{ route('erp.restock.history') }}" class="btn btn-outline">Purchasing History</a>
-        <a href="{{ route('erp.restock.create') }}" class="btn btn-primary">+ Create Restock PO</a>
+        @if(Auth::user()->isAdmin() || Auth::user()->isWarehouse())
+            <a href="{{ route('erp.restock.create') }}" class="btn btn-primary">+ Create Restock PO</a>
+        @endif
     </div>
 </div>
 
@@ -92,7 +94,10 @@
                             <td style="font-size: 0.8rem; color: var(--text-muted);">
                                 {{ $o->completed_at ? $o->completed_at->format('M d, Y H:i') : '—' }}
                             </td>
-                            <td class="text-right">
+                            <td class="text-right" style="white-space: nowrap;">
+                                @if($o->status === 'Pending' && (Auth::user()->isAdmin() || Auth::user()->isWarehouse()))
+                                    <a href="{{ route('erp.restock.edit', $o) }}" class="btn btn-outline btn-sm">Edit</a>
+                                @endif
                                 <a href="{{ route('erp.restock.show', $o) }}" class="btn btn-outline btn-sm">
                                     View / Manage &rarr;
                                 </a>

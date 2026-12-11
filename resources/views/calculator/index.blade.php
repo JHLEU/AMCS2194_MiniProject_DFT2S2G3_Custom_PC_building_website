@@ -3,26 +3,25 @@
 @section('title', 'PC Performance Calculator')
 
 @section('content')
-<div class="container storefront-page" style="padding-top: 40px; padding-bottom: 60px; max-width: 960px;">
+<div class="container storefront-page" style="max-width: 960px;">
     <!-- Title & Header -->
     <div class="storefront-page-header storefront-intro">
-        <h1 class="storefront-title">
-            PC performance calculator
-        </h1>
-        <p style="color: var(--text-muted); font-size: 1.05rem; max-width: 640px;">
+        <div class="page-kicker"><span class="page-kicker-dot"></span>Hardware Balance Benchmark</div>
+        <h1 class="storefront-title">PC performance calculator</h1>
+        <p class="page-lead">
             Evaluate your build across 4 core performance parameters: CPU Processing Power, GPU Performance, Memory, and Storage.
         </p>
     </div>
 
     <!-- Component Selection Card -->
-    <div class="card" style="padding: 28px; margin-bottom: 32px;">
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 20px; margin-bottom: 24px;">
+    <div class="card" style="padding: 24px; margin-bottom: 28px;">
+        <div class="calc-form-grid">
             <!-- 1. CPU Dropdown -->
             <div class="form-group">
-                <label for="calc-cpu" class="form-label" style="font-weight: 700; color: #fff;">
+                <label for="calc-cpu" class="form-label">
                     1. CPU Processing Power (Processor)
                 </label>
-                <select id="calc-cpu" class="form-control" style="font-size: 0.95rem;">
+                <select id="calc-cpu" class="form-control">
                     @foreach($cpus as $cpu)
                         <option value="{{ $cpu->id }}" data-score="{{ $cpu->performance_score }}" {{ $loop->first ? 'selected' : '' }}>
                             {{ $cpu->name }} (Rating: {{ $cpu->performance_score }}/100) — RM {{ number_format($cpu->selling_price, 2) }}
@@ -33,10 +32,10 @@
 
             <!-- 2. GPU Dropdown -->
             <div class="form-group">
-                <label for="calc-gpu" class="form-label" style="font-weight: 700; color: #fff;">
+                <label for="calc-gpu" class="form-label">
                     2. GPU Performance (Graphics Card)
                 </label>
-                <select id="calc-gpu" class="form-control" style="font-size: 0.95rem;">
+                <select id="calc-gpu" class="form-control">
                     @foreach($gpus as $gpu)
                         <option value="{{ $gpu->id }}" data-score="{{ $gpu->performance_score }}" {{ $loop->first ? 'selected' : '' }}>
                             {{ $gpu->name }} (Rating: {{ $gpu->performance_score }}/100) — RM {{ number_format($gpu->selling_price, 2) }}
@@ -47,10 +46,10 @@
 
             <!-- 3. Memory (RAM) Dropdown -->
             <div class="form-group">
-                <label for="calc-ram" class="form-label" style="font-weight: 700; color: #fff;">
+                <label for="calc-ram" class="form-label">
                     3. Memory (RAM)
                 </label>
-                <select id="calc-ram" class="form-control" style="font-size: 0.95rem;">
+                <select id="calc-ram" class="form-control">
                     @foreach($rams as $ram)
                         <option value="{{ $ram->id }}" data-score="{{ $ram->performance_score }}" {{ $loop->first ? 'selected' : '' }}>
                             {{ $ram->name }} (Rating: {{ $ram->performance_score }}/100) — RM {{ number_format($ram->selling_price, 2) }}
@@ -61,10 +60,10 @@
 
             <!-- 4. Storage Dropdown -->
             <div class="form-group">
-                <label for="calc-storage" class="form-label" style="font-weight: 700; color: #fff;">
+                <label for="calc-storage" class="form-label">
                     4. Storage (SSD)
                 </label>
-                <select id="calc-storage" class="form-control" style="font-size: 0.95rem;">
+                <select id="calc-storage" class="form-control">
                     @foreach($storages as $storage)
                         <option value="{{ $storage->id }}" data-score="{{ $storage->performance_score }}" {{ $loop->first ? 'selected' : '' }}>
                             {{ $storage->name }} (Rating: {{ $storage->performance_score }}/100) — RM {{ number_format($storage->selling_price, 2) }}
@@ -75,113 +74,111 @@
         </div>
 
         <div style="display: flex; justify-content: flex-end; margin-top: 8px;">
-            <button type="button" id="evaluate-calc-btn" class="btn btn-primary" style="padding: 12px 32px; font-weight: 600; font-size: 0.95rem; ">
+            <button type="button" id="evaluate-calc-btn" class="btn btn-primary">
                 Calculate Benchmark Scores &rarr;
             </button>
         </div>
     </div>
 
     <!-- Results Display: 4 Parameters -->
-    <div id="calc-results-card" class="card" style="padding: 32px; display: none;">
+    <div id="calc-results-card" class="card" style="padding: 28px; display: none;">
         <!-- Overall Score Header -->
-        <div style="text-align: center; margin-bottom: 30px;">
-            <div style="font-size: 0.85rem; text-transform: uppercase; letter-spacing: 1px; color: var(--text-muted); margin-bottom: 4px;">
+        <div class="calc-score-hero">
+            <div class="font-mono" style="font-size: 0.8125rem; color: var(--text-muted); margin-bottom: 6px;">
                 Overall Performance Score
             </div>
-            <div id="overall-score-display" style="font-size: 3.2rem; font-weight: 800; color: #10b981; line-height: 1;">
+            <div id="overall-score-display" class="font-mono calc-score-value">
                 0 / 100
             </div>
             <div id="verdict-badge-container" style="margin-top: 10px;">
-                <span id="verdict-badge" class="badge badge-success" style="font-size: 0.9rem; padding: 6px 14px;">High Performance Balance</span>
+                <span id="verdict-badge" class="badge badge-success" style="font-size: 0.875rem; padding: 6px 14px;">High Performance Balance</span>
             </div>
-            <p id="advice-text" style="color: var(--text-light); max-width: 600px; margin: 12px auto 0; font-size: 0.95rem; line-height: 1.5;"></p>
+            <p id="advice-text" class="section-subcopy" style="margin: 12px auto 0;"></p>
         </div>
 
         <!-- 4 Core Performance Parameters -->
-        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 18px; border-bottom: 1px solid var(--border-color); padding-bottom: 10px;">
-            <h3 style="font-size: 1.15rem; font-weight: 700; color: #fff; margin: 0;">
-                4 Core Component Performance Parameters
-            </h3>
-            <div style="display: flex; gap: 12px; font-size: 0.78rem;">
-                <span style="color: #ef4444; font-weight: 700;">● Poor (Red)</span>
-                <span style="color: #f59e0b; font-weight: 700;">● Average (Yellow)</span>
-                <span style="color: #10b981; font-weight: 700;">● Good (Green)</span>
-                <span style="color: #06b6d4; font-weight: 700;">● Excellent (Cyan)</span>
+        <div class="section-heading-row">
+            <h3>4 Core Component Performance Parameters</h3>
+            <div style="display: flex; gap: 12px; flex-wrap: wrap; font-size: 0.8125rem;">
+                <span style="color: #ef4444; font-weight: 600;">● Poor</span>
+                <span style="color: #f59e0b; font-weight: 600;">● Average</span>
+                <span style="color: #10b981; font-weight: 600;">● Good</span>
+                <span style="color: #06b6d4; font-weight: 600;">● Excellent</span>
             </div>
         </div>
 
-        <div id="parameters-grid" style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; margin-bottom: 28px;">
+        <div id="parameters-grid" style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; margin-bottom: 24px;">
             <!-- Parameter 1: CPU Processing Power -->
-            <div style="background: rgba(0,0,0,0.28); border: 1px solid var(--border-color); border-radius: 10px; padding: 18px;">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                    <span style="font-weight: 700; color: #fff; font-size: 1rem;">CPU Processing Power</span>
+            <div class="calc-param-card">
+                <div class="calc-param-head">
+                    <span class="calc-param-title">CPU Processing Power</span>
                     <span>
-                        <span id="param-cpu-score" style="font-size: 1.25rem; font-weight: 800; color: #06b6d4;">0 / 100</span>
-                        <span id="param-cpu-tier" style="font-size: 0.75rem; font-weight: 700; margin-left: 6px; padding: 2px 8px; border-radius: 4px;"></span>
+                        <span id="param-cpu-score" class="font-mono" style="font-size: 1.125rem; font-weight: 700;">0 / 100</span>
+                        <span id="param-cpu-tier" style="font-size: 0.75rem; font-weight: 600; margin-left: 6px; padding: 2px 8px; border-radius: 4px;"></span>
                     </span>
                 </div>
-                <div id="param-cpu-name" style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 12px;">—</div>
-                <div style="position: relative; background: rgba(255,255,255,0.08); height: 10px; border-radius: 5px; overflow: hidden;">
-                    <div id="param-cpu-bar" style="height: 100%; width: 0%; background-color: #06b6d4; transition: width 0.3s, background-color 0.3s;"></div>
+                <div id="param-cpu-name" style="font-size: 0.8125rem; color: var(--text-muted); margin-bottom: 12px;">—</div>
+                <div class="calc-param-track">
+                    <div id="param-cpu-bar" style="height: 100%; width: 0%; background-color: var(--primary); transition: width 0.3s, background-color 0.3s;"></div>
                 </div>
             </div>
 
             <!-- Parameter 2: GPU Performance -->
-            <div style="background: rgba(0,0,0,0.28); border: 1px solid var(--border-color); border-radius: 10px; padding: 18px;">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                    <span style="font-weight: 700; color: #fff; font-size: 1rem;">GPU Performance</span>
+            <div class="calc-param-card">
+                <div class="calc-param-head">
+                    <span class="calc-param-title">GPU Performance</span>
                     <span>
-                        <span id="param-gpu-score" style="font-size: 1.25rem; font-weight: 800; color: #06b6d4;">0 / 100</span>
-                        <span id="param-gpu-tier" style="font-size: 0.75rem; font-weight: 700; margin-left: 6px; padding: 2px 8px; border-radius: 4px;"></span>
+                        <span id="param-gpu-score" class="font-mono" style="font-size: 1.125rem; font-weight: 700;">0 / 100</span>
+                        <span id="param-gpu-tier" style="font-size: 0.75rem; font-weight: 600; margin-left: 6px; padding: 2px 8px; border-radius: 4px;"></span>
                     </span>
                 </div>
-                <div id="param-gpu-name" style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 12px;">—</div>
-                <div style="position: relative; background: rgba(255,255,255,0.08); height: 10px; border-radius: 5px; overflow: hidden;">
-                    <div id="param-gpu-bar" style="height: 100%; width: 0%; background-color: #06b6d4; transition: width 0.3s, background-color 0.3s;"></div>
+                <div id="param-gpu-name" style="font-size: 0.8125rem; color: var(--text-muted); margin-bottom: 12px;">—</div>
+                <div class="calc-param-track">
+                    <div id="param-gpu-bar" style="height: 100%; width: 0%; background-color: var(--primary); transition: width 0.3s, background-color 0.3s;"></div>
                 </div>
             </div>
 
             <!-- Parameter 3: Memory -->
-            <div style="background: rgba(0,0,0,0.28); border: 1px solid var(--border-color); border-radius: 10px; padding: 18px;">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                    <span style="font-weight: 700; color: #fff; font-size: 1rem;">Memory</span>
+            <div class="calc-param-card">
+                <div class="calc-param-head">
+                    <span class="calc-param-title">Memory</span>
                     <span>
-                        <span id="param-ram-score" style="font-size: 1.25rem; font-weight: 800; color: #06b6d4;">0 / 100</span>
-                        <span id="param-ram-tier" style="font-size: 0.75rem; font-weight: 700; margin-left: 6px; padding: 2px 8px; border-radius: 4px;"></span>
+                        <span id="param-ram-score" class="font-mono" style="font-size: 1.125rem; font-weight: 700;">0 / 100</span>
+                        <span id="param-ram-tier" style="font-size: 0.75rem; font-weight: 600; margin-left: 6px; padding: 2px 8px; border-radius: 4px;"></span>
                     </span>
                 </div>
-                <div id="param-ram-name" style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 12px;">—</div>
-                <div style="position: relative; background: rgba(255,255,255,0.08); height: 10px; border-radius: 5px; overflow: hidden;">
-                    <div id="param-ram-bar" style="height: 100%; width: 0%; background-color: #06b6d4; transition: width 0.3s, background-color 0.3s;"></div>
+                <div id="param-ram-name" style="font-size: 0.8125rem; color: var(--text-muted); margin-bottom: 12px;">—</div>
+                <div class="calc-param-track">
+                    <div id="param-ram-bar" style="height: 100%; width: 0%; background-color: var(--primary); transition: width 0.3s, background-color 0.3s;"></div>
                 </div>
             </div>
 
             <!-- Parameter 4: Storage -->
-            <div style="background: rgba(0,0,0,0.28); border: 1px solid var(--border-color); border-radius: 10px; padding: 18px;">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                    <span style="font-weight: 700; color: #fff; font-size: 1rem;">Storage</span>
+            <div class="calc-param-card">
+                <div class="calc-param-head">
+                    <span class="calc-param-title">Storage</span>
                     <span>
-                        <span id="param-storage-score" style="font-size: 1.25rem; font-weight: 800; color: #06b6d4;">0 / 100</span>
-                        <span id="param-storage-tier" style="font-size: 0.75rem; font-weight: 700; margin-left: 6px; padding: 2px 8px; border-radius: 4px;"></span>
+                        <span id="param-storage-score" class="font-mono" style="font-size: 1.125rem; font-weight: 700;">0 / 100</span>
+                        <span id="param-storage-tier" style="font-size: 0.75rem; font-weight: 600; margin-left: 6px; padding: 2px 8px; border-radius: 4px;"></span>
                     </span>
                 </div>
-                <div id="param-storage-name" style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 12px;">—</div>
-                <div style="position: relative; background: rgba(255,255,255,0.08); height: 10px; border-radius: 5px; overflow: hidden;">
-                    <div id="param-storage-bar" style="height: 100%; width: 0%; background-color: #06b6d4; transition: width 0.3s, background-color 0.3s;"></div>
+                <div id="param-storage-name" style="font-size: 0.8125rem; color: var(--text-muted); margin-bottom: 12px;">—</div>
+                <div class="calc-param-track">
+                    <div id="param-storage-bar" style="height: 100%; width: 0%; background-color: var(--primary); transition: width 0.3s, background-color 0.3s;"></div>
                 </div>
             </div>
         </div>
 
         <!-- Action: Open Builder with this combo -->
-        <div style="border-top: 1px solid var(--border-color); padding-top: 24px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px;">
+        <div style="border-top: 1px solid var(--border-color); padding-top: 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px;">
             <div>
-                <h4 style="color: #fff; font-size: 1rem; font-weight: 700; margin: 0 0 4px 0;">Build with these 4 components</h4>
-                <p style="color: var(--text-muted); font-size: 0.85rem; margin: 0;">
+                <h4 style="color: var(--text-primary); font-size: 1rem; font-weight: 600; margin: 0 0 4px 0;">Build with these 4 components</h4>
+                <p style="color: var(--text-muted); font-size: 0.875rem; margin: 0;">
                     Carry your selected CPU, GPU, Memory, and Storage directly into the PC Builder.
                 </p>
             </div>
-            <a id="build-with-combo-btn" href="{{ route('builder.index') }}" class="btn btn-primary" style="padding: 10px 24px; font-weight: 600;">
-                Launch Builder with this Combo →
+            <a id="build-with-combo-btn" href="{{ route('builder.index') }}" class="btn btn-primary">
+                Launch Builder with this Combo &rarr;
             </a>
         </div>
     </div>

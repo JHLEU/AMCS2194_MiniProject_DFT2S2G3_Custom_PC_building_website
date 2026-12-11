@@ -57,10 +57,15 @@
                         <tr>
                             <td class="font-mono text-muted">#{{ $p->id }}</td>
                             <td>
-                                <strong>{{ $p->name }}</strong>
-                                @if($p->brand)
-                                    <div style="font-size: 0.75rem; color: var(--text-muted);">Brand: {{ $p->brand }} &bull; Warranty: {{ $p->warranty_months }}m</div>
-                                @endif
+                                <div style="display: flex; align-items: center; gap: 10px;">
+                                    <img src="{{ $p->resolved_image_url }}" alt="{{ $p->name }}" style="width: 48px; height: 36px; object-fit: cover; border-radius: 4px; border: 1px solid var(--border-color); background: var(--bg-deep); flex-shrink: 0;">
+                                    <div>
+                                        <strong>{{ $p->name }}</strong>
+                                        @if($p->brand)
+                                            <div style="font-size: 0.75rem; color: var(--text-muted);">Brand: {{ $p->brand }} &bull; Warranty: {{ $p->warranty_months }}m</div>
+                                        @endif
+                                    </div>
+                                </div>
                             </td>
                             <td>
                                 <span class="badge badge-neutral">{{ $p->category }}</span>

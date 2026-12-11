@@ -76,6 +76,11 @@ class User extends Authenticatable
         return $this->hasMany(ChatLog::class, 'customer_id');
     }
 
+    public function cartItems(): HasMany
+    {
+        return $this->hasMany(CartItem::class);
+    }
+
     public function hasRole(string|array $roles): bool
     {
         if (!$this->role) {
@@ -104,6 +109,16 @@ class User extends Authenticatable
         return $this->hasRole(Role::ROLE_TECH);
     }
 
+    public function isFinance(): bool
+    {
+        return $this->hasRole(Role::ROLE_FINANCE);
+    }
+
+    public function canViewFinancials(): bool
+    {
+        return $this->isAdmin() || $this->isFinance();
+    }
+
     public function isCustomer(): bool
     {
         return $this->hasRole(Role::ROLE_CUSTOMER);
@@ -111,6 +126,11 @@ class User extends Authenticatable
 
     public function isStaff(): bool
     {
-        return $this->hasRole([Role::ROLE_ADMIN, Role::ROLE_WAREHOUSE, Role::ROLE_TECH]);
+        return $this->hasRole([
+            Role::ROLE_ADMIN,
+            Role::ROLE_WAREHOUSE,
+            Role::ROLE_TECH,
+            Role::ROLE_FINANCE,
+        ]);
     }
 }

@@ -177,14 +177,20 @@ class CompatibilityEngineTest extends TestCase
             ]);
     }
 
-    public function test_erp_compatibility_test_bench_is_accessible_to_all_staff_and_blocked_for_customers(): void
+    public function test_erp_compatibility_engine_is_removed_for_all_roles_while_storefront_api_works(): void
     {
-        $url = route('erp.compatibility.index');
+        $financeStaff = User::where('email', 'finance@custompc.local')->firstOrFail();
 
-        $this->actingAs($this->customer)->get($url)->assertStatus(403);
-        $this->actingAs($this->admin)->get($url)->assertStatus(200)->assertSee('Compatibility & Performance Test Bench', false);
-        $this->actingAs($this->warehouseStaff)->get($url)->assertStatus(200);
-        $this->actingAs($this->techStaff)->get($url)->assertStatus(200);
+        $this->get('/erp/compatibility')->assertNotFound();
+
+        foreach ([$this->customer, $this->admin, $this->warehouseStaff, $this->techStaff, $financeStaff] as $actor) {
+            $this->actingAs($actor)->get('/erp/compatibility')->assertNotFound();
+        }
+
+        $this->actingAs($this->admin)->get(route('erp.dashboard'))
+            ->assertOk()
+            ->assertDontSee('Compatibility engine')
+            ->assertDontSee('Compatibility evaluator');
     }
 
     public function test_cpu_and_motherboard_ram_type_mismatch_without_ram_selected_is_flagged(): void

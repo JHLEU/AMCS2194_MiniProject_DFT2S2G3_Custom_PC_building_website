@@ -9,6 +9,7 @@
     // Global state
     const selectedBuild = {};
     let activeSlotCategory = null;
+    const defaultNoImage = window.defaultNoImageUrl || '/images/no-image.svg';
 
     $(document).ready(function () {
         // Initialize preselected products embedded in DOM
@@ -70,9 +71,39 @@
             });
         });
 
-        // Event: Close modal
-        $('.close-modal-btn, .modal-backdrop').on('click', function () {
+        // Event: Close modal (button, backdrop outside box, or Escape key)
+        $(document).on('click', '.close-modal-btn', function () {
             closePickerModal();
+        });
+
+        $('#component-picker-modal').on('click', function (e) {
+            if (e.target === this) {
+                closePickerModal();
+            }
+        });
+
+        $(document).on('keydown', function (e) {
+            if (e.key === 'Escape' && $('#component-picker-modal').hasClass('is-open')) {
+                closePickerModal();
+            }
+        });
+
+        // Event: Live hover / focus preview in right-side stage
+        $(document).on('mouseenter focusin', '.modal-product-card', function () {
+            const productId = parseInt($(this).data('product-id'), 10);
+            const category = $(this).data('category');
+            if (!category || !window.catalogData || !window.catalogData[category]) {
+                return;
+            }
+
+            const product = window.catalogData[category].find(p => p.id === productId);
+            if (!product) {
+                return;
+            }
+
+            $('.modal-product-card').removeClass('is-previewed');
+            $(this).addClass('is-previewed');
+            renderHoverPreview(product, category);
         });
 
         // Event: Clear entire build
@@ -99,6 +130,13 @@
         $slot.find('.item-brand').text(product.brand || 'Genuine');
         $slot.find('.item-specs').text(product.specs || '');
         $slot.find('.item-price').text('RM ' + parseFloat(product.selling_price).toFixed(2));
+        $slot.find('.item-thumb')
+            .attr('src', product.resolved_image_url || product.image_url || defaultNoImage)
+            .attr('alt', product.name || category)
+            .off('error')
+            .on('error', function () {
+                this.src = defaultNoImage;
+            });
 
         if (triggerEvaluate !== false) {
             evaluateBuild();
@@ -135,24 +173,32 @@
             products.forEach(p => {
                 const priceFmt = 'RM ' + parseFloat(p.selling_price).toFixed(2);
                 const isSelected = selectedBuild[category] && selectedBuild[category].id === p.id;
+                const imgUrl = p.resolved_image_url || p.image_url || defaultNoImage;
 
                 const cardHtml = `
-                    <div class="modal-product-card ${isSelected ? 'selected' : ''}" 
+                    <div class="modal-product-card ${isSelected ? 'selected is-previewed' : ''}" 
+                         tabindex="0"
+                         data-product-id="${p.id}"
+                         data-category="${escapeHtml(category)}"
                          data-name="${escapeHtml(p.name)}" 
                          data-brand="${escapeHtml(p.brand || '')}"
                          data-specs="${escapeHtml(p.specs || '')}">
-                        <div style="flex: 1;">
-                            <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px;">
+                        <div class="modal-product-thumb">
+                            <img src="${escapeHtml(imgUrl)}" alt="${escapeHtml(p.name)}" loading="lazy"
+                                 onerror="this.onerror=null;this.src='${escapeHtml(defaultNoImage)}';">
+                        </div>
+                        <div style="flex: 1; min-width: 180px;">
+                            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px;">
                                 <span class="badge badge-secondary" style="font-size: 0.7rem;">${escapeHtml(p.brand || 'Component')}</span>
                                 ${p.socket_type ? `<span class="badge badge-info" style="font-size: 0.7rem;">Socket: ${escapeHtml(p.socket_type)}</span>` : ''}
                                 ${p.ram_type ? `<span class="badge badge-warning" style="font-size: 0.7rem;">${escapeHtml(p.ram_type)}</span>` : ''}
                                 ${p.performance_score > 0 ? `<span class="badge badge-success" style="font-size: 0.7rem;">Rating: ${p.performance_score}/100</span>` : ''}
                             </div>
-                            <h4 style="color: #fff; font-size: 0.95rem; font-weight: 600; margin: 0 0 4px 0;">${escapeHtml(p.name)}</h4>
+                            <h4 style="color: var(--text-primary); font-size: 0.95rem; font-weight: 600; margin: 0 0 4px 0;">${escapeHtml(p.name)}</h4>
                             <p style="color: var(--text-muted); font-size: 0.8rem; margin: 0; line-height: 1.4;">${escapeHtml(p.specs || '')}</p>
                         </div>
-                        <div style="text-align: right; min-width: 140px; margin-left: 16px;">
-                            <div style="font-size: 1.15rem; font-weight: 700; color: var(--accent); margin-bottom: 8px;">${priceFmt}</div>
+                        <div style="text-align: right; min-width: 140px; margin-left: auto;">
+                            <div style="font-size: 1.05rem; font-weight: 700; color: var(--primary); margin-bottom: 8px;">${priceFmt}</div>
                             <button type="button" class="btn btn-sm ${isSelected ? 'btn-secondary' : 'btn-primary'} select-product-btn" 
                                     data-product-id="${p.id}" data-category="${escapeHtml(category)}">
                                 ${isSelected ? '✔ Selected' : '+ Select Part'}
@@ -164,12 +210,71 @@
             });
         }
 
-        $('#component-picker-modal').fadeIn(150);
+        if (selectedBuild[category]) {
+            renderHoverPreview(selectedBuild[category], category);
+        } else {
+            renderHoverPreview(null, category);
+        }
+
+        $('#component-picker-modal').addClass('is-open').css('display', 'flex').hide().fadeIn(140);
     }
 
     function closePickerModal() {
-        $('#component-picker-modal').fadeOut(150);
+        $('#component-picker-modal').fadeOut(140, function () {
+            $(this).removeClass('is-open');
+        });
         activeSlotCategory = null;
+    }
+
+    function renderHoverPreview(product, category) {
+        const $empty = $('#picker-preview-empty');
+        const $card = $('#picker-preview-card');
+
+        if (!product) {
+            $card.hide();
+            $empty.show();
+            return;
+        }
+
+        const imgUrl = product.resolved_image_url || product.image_url || defaultNoImage;
+        const priceFmt = 'RM ' + parseFloat(product.selling_price).toFixed(2);
+
+        const badges = [
+            `<span class="badge badge-neutral">${escapeHtml(category)}</span>`,
+            `<span class="badge badge-secondary">${escapeHtml(product.brand || 'Genuine')}</span>`,
+        ];
+        if (product.socket_type) {
+            badges.push(`<span class="badge badge-info">Socket: ${escapeHtml(product.socket_type)}</span>`);
+        }
+        if (product.ram_type) {
+            badges.push(`<span class="badge badge-warning">${escapeHtml(product.ram_type)}</span>`);
+        }
+        if (product.tdp_wattage > 0) {
+            const label = category === 'PSU' ? `${product.tdp_wattage}W PSU` : `${product.tdp_wattage}W TDP`;
+            badges.push(`<span class="badge badge-secondary">${label}</span>`);
+        }
+        if (product.performance_score > 0) {
+            badges.push(`<span class="badge badge-success">Rating: ${product.performance_score}/100</span>`);
+        }
+        if (product.warranty_months > 0) {
+            badges.push(`<span class="badge badge-neutral">${product.warranty_months}m Warranty</span>`);
+        }
+
+        $('#picker-preview-img')
+            .attr('src', imgUrl)
+            .attr('alt', product.name || category)
+            .off('error')
+            .on('error', function () {
+                this.src = defaultNoImage;
+            });
+
+        $('#picker-preview-badges').html(badges.join(''));
+        $('#picker-preview-name').text(product.name);
+        $('#picker-preview-price').text(priceFmt);
+        $('#picker-preview-specs').text(product.specs || 'Genuine retail hardware component.');
+
+        $empty.hide();
+        $card.show();
     }
 
     function evaluateBuild() {

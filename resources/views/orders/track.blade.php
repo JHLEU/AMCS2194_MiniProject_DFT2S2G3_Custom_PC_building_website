@@ -3,25 +3,20 @@
 @section('title', 'Live Assembly & Delivery Tracking — GOPC')
 
 @section('content')
-<div class="container storefront-page" style="max-width: 1040px; padding-top: 36px; padding-bottom: 60px;">
+<div class="container storefront-page" style="max-width: 1040px;">
     <!-- Search Section -->
-    <div class="card" style="margin-bottom: 24px; border: 1px solid rgba(34, 197, 94, 0.25); box-shadow: 0 10px 30px rgba(0,0,0,0.4);">
-        <div style="display: inline-flex; align-items: center; gap: 8px; font-size: 0.8rem; color: var(--primary); font-weight: 600;  margin-bottom: 6px;">
-            <span style="width: 6px; height: 6px; border-radius: 50%; background: var(--primary);"></span>
-            Hardware Workshop Telemetry
-        </div>
-        <h1 class="storefront-title">
-            Track your PC order
-        </h1>
-        <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 20px;">
+    <div class="card" style="margin-bottom: 24px;">
+        <div class="page-kicker"><span class="page-kicker-dot"></span>Hardware Workshop Telemetry</div>
+        <h1 class="storefront-title">Track your PC order</h1>
+        <p class="page-lead" style="margin-bottom: 20px;">
             Enter your official Order Number (e.g. <code>ORD-20261102-001</code>) or phone number to view hardware staging, 24-hr stress test telemetry, and courier dispatch status.
         </p>
 
         <form action="{{ route('orders.track') }}" method="GET" style="display: flex; gap: 12px; flex-wrap: wrap;">
-            <input type="text" name="query" class="form-input" style="flex: 1; min-width: min(100%, 240px); padding: 12px 16px; font-family: monospace;"
+            <input type="text" name="query" class="form-input font-mono" style="flex: 1; min-width: min(100%, 240px);"
                    placeholder="Enter Order Reference Number or Contact Phone..."
                    value="{{ $query }}" required>
-            <button type="submit" class="btn btn-primary" style="padding: 12px 28px; font-weight: 600; ">
+            <button type="submit" class="btn btn-primary">
                 Query Telemetry &rarr;
             </button>
         </form>
@@ -35,14 +30,7 @@
 
     @if($trackedOrder)
         @php
-            $statuses = [
-                \App\Models\Order::STATUS_PENDING,
-                \App\Models\Order::STATUS_PAID,
-                \App\Models\Order::STATUS_ASSEMBLING,
-                \App\Models\Order::STATUS_TESTING,
-                \App\Models\Order::STATUS_SHIPPED,
-                \App\Models\Order::STATUS_COMPLETED,
-            ];
+            $statuses = array_keys($milestoneSteps);
             $currentIdx = array_search($trackedOrder->order_status, $statuses, true);
             $phone = (string) $trackedOrder->customer_phone;
             $maskedPhone = Str::mask($phone, '*', 0, max(1, strlen($phone) - 4));
@@ -54,20 +42,20 @@
         @endphp
 
         <!-- Tracked Order Main Card -->
-        <div class="card" style="margin-bottom: 24px; border: 1px solid rgba(34, 197, 94, 0.3); box-shadow: 0 10px 40px rgba(0,0,0,0.6);">
-            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 14px; margin-bottom: 24px; flex-wrap: wrap; gap: 12px;">
+        <div class="card" style="margin-bottom: 24px;">
+            <div class="section-heading-row">
                 <div>
-                    <span style="font-size: 0.75rem; color: var(--text-muted); ">Order Tracking Reference:</span>
-                    <h2 style="font-size: 1.5rem; font-weight: 700; color: #fff; margin-top: 2px; font-family: monospace;">
+                    <span style="font-size: var(--type-meta); color: var(--text-muted);">Order Tracking Reference</span>
+                    <h2 class="font-mono" style="font-size: var(--type-section-title); font-weight: 600; color: var(--text-primary); margin-top: 2px;">
                         {{ $trackedOrder->order_number }}
                     </h2>
                 </div>
                 <div style="text-align: right;">
-                    <span style="font-size: 0.75rem; color: var(--text-muted); display: block; margin-bottom: 4px; ">Current Milestone:</span>
+                    <span style="font-size: var(--type-meta); color: var(--text-muted); display: block; margin-bottom: 4px;">Current Milestone</span>
                     @if($isCancelled)
                         <span class="badge badge-danger" style="font-size: 0.85rem; padding: 6px 14px;">Cancelled</span>
                     @else
-                        <span class="badge badge-success" style="font-size: 0.85rem; padding: 6px 14px; font-weight: 600; font-family: monospace;">
+                        <span class="badge badge-success font-mono" style="font-size: 0.85rem; padding: 6px 14px; font-weight: 600;">
                             ● {{ $trackedOrder->order_status }}
                         </span>
                     @endif
@@ -103,32 +91,29 @@
             @endif
 
             <!-- Customer & Shipping Summary Grid -->
-            <div style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color); border-radius: 10px; padding: 18px; margin-bottom: 24px;">
-                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 16px; font-size: 0.85rem;">
-                    <div>
-                        <span style="color: var(--text-muted); display: block; margin-bottom: 2px;">Customer Recipient:</span>
-                        <div style="font-weight: 600; color: #fff;">{{ $trackedOrder->customer_name }}</div>
-                    </div>
-                    <div>
-                        <span style="color: var(--text-muted); display: block; margin-bottom: 2px;">Contact Phone:</span>
-                        <div style="font-weight: 600; color: #fff; font-family: monospace;">{{ $maskedPhone }}</div>
-                    </div>
-                    <div>
-                        <span style="color: var(--text-muted); display: block; margin-bottom: 2px;">Courier Carrier:</span>
-                        <div style="font-weight: 600; color: #fff;">{{ $trackedOrder->carrier ?? 'J&T Express Cargo' }}</div>
-                    </div>
-                    <div>
-                        <span style="color: var(--text-muted); display: block; margin-bottom: 2px;">Air Waybill Consignment:</span>
-                        <div style="font-weight: 600; font-family: monospace; color: var(--primary);">
-                            {{ $trackedOrder->tracking_number ?? 'Pending Allocation' }}
-                        </div>
+            <div class="telemetry-summary-box">
+                <div>
+                    <span style="color: var(--text-muted); display: block; margin-bottom: 2px;">Customer Recipient</span>
+                    <div style="font-weight: 600; color: var(--text-primary);">{{ $trackedOrder->customer_name }}</div>
+                </div>
+                <div>
+                    <span style="color: var(--text-muted); display: block; margin-bottom: 2px;">Contact Phone</span>
+                    <div class="font-mono" style="font-weight: 600; color: var(--text-primary);">{{ $maskedPhone }}</div>
+                </div>
+                <div>
+                    <span style="color: var(--text-muted); display: block; margin-bottom: 2px;">Courier Carrier</span>
+                    <div style="font-weight: 600; color: var(--text-primary);">{{ $trackedOrder->carrier ?? 'Pending Assignment' }}</div>
+                </div>
+                <div>
+                    <span style="color: var(--text-muted); display: block; margin-bottom: 2px;">Air Waybill Consignment</span>
+                    <div class="font-mono" style="font-weight: 600; color: var(--primary);">
+                        {{ $trackedOrder->tracking_number ?? 'Pending Allocation' }}
                     </div>
                 </div>
-
             </div>
 
             <!-- Hardware Item Spec List -->
-            <h3 style="font-size: 1.05rem; font-weight: 700; color: #fff; margin-bottom: 14px;">
+            <h3 style="font-size: var(--type-card-title); font-weight: 600; color: var(--text-primary); margin-bottom: 14px;">
                 Ordered Hardware Build Manifest
             </h3>
             <div class="storefront-table-scroll" tabindex="0" role="region" aria-label="Order items">
@@ -146,13 +131,13 @@
                         @foreach($trackedOrder->items as $item)
                             <tr>
                                 <td>
-                                    <strong style="color: #fff; display: block;">{{ $item->product?->name ?? 'Hardware Component' }}</strong>
-                                    <small style="color: var(--text-muted); font-size: 0.75rem;">SKU #{{ $item->product_id }}</small>
+                                    <strong style="color: var(--text-primary); display: block;">{{ $item->product?->name ?? 'Hardware Component' }}</strong>
+                                    <small style="color: var(--text-muted); font-size: 0.78rem;">SKU #{{ $item->product_id }}</small>
                                 </td>
-                                <td><span class="badge badge-secondary" style="font-size: 0.75rem;">{{ $item->product?->category ?? 'Part' }}</span></td>
-                                <td style="text-align: center; font-family: monospace;">{{ $item->quantity }}</td>
-                                <td style="text-align: right; font-family: monospace; color: var(--text-light);">RM {{ number_format($item->unit_price, 2) }}</td>
-                                <td style="text-align: right; font-weight: 600; font-family: monospace; color: #fff;">
+                                <td><span class="badge badge-secondary">{{ $item->product?->category ?? 'Part' }}</span></td>
+                                <td class="font-mono" style="text-align: center;">{{ $item->quantity }}</td>
+                                <td class="font-mono" style="text-align: right; color: var(--text-secondary);">RM {{ number_format($item->unit_price, 2) }}</td>
+                                <td class="font-mono" style="text-align: right; font-weight: 600; color: var(--text-primary);">
                                     RM {{ number_format($item->subtotal, 2) }}
                                 </td>
                             </tr>
@@ -160,8 +145,8 @@
                     </tbody>
                     <tfoot>
                         <tr>
-                            <td colspan="4" style="text-align: right; font-weight: 600; color: #fff; padding-top: 14px;">Total Settled:</td>
-                            <td style="text-align: right; font-weight: 800; font-size: 1.25rem; color: var(--primary); font-family: monospace; padding-top: 14px;">
+                            <td colspan="4" style="text-align: right; font-weight: 600; color: var(--text-primary); padding-top: 14px;">Total Settled:</td>
+                            <td class="font-mono" style="text-align: right; font-weight: 700; font-size: 1.1875rem; color: var(--primary); padding-top: 14px;">
                                 RM {{ number_format($trackedOrder->total_selling_amount, 2) }}
                             </td>
                         </tr>
@@ -170,13 +155,13 @@
             </div>
 
             @if($trackedOrder->serialNumbers->isNotEmpty())
-                <div style="margin-top: 18px; background: rgba(255,255,255,0.02); border: 1px solid var(--border-color); border-radius: 8px; padding: 14px 18px;">
-                    <span style="font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase; font-weight: 700; letter-spacing: 0.05em;">
-                        Verified Physical Serial Numbers on Build:
+                <div style="margin-top: 18px; background: var(--bg-deep); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 14px 18px;">
+                    <span class="font-mono" style="font-size: 0.75rem; color: var(--text-muted); font-weight: 600;">
+                        Verified Physical Serial Numbers on Build
                     </span>
                     <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px;">
                         @foreach($trackedOrder->serialNumbers as $sn)
-                            <span class="badge badge-secondary" style="font-family: monospace; font-size: 0.75rem; border-color: rgba(34,197,94,0.3); color: var(--primary);">
+                            <span class="badge badge-primary font-mono">
                                 {{ $sn->sn_code }} ({{ $sn->status }})
                             </span>
                         @endforeach
