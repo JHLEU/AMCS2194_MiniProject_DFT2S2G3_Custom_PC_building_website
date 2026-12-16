@@ -7,6 +7,7 @@ use App\Models\Order;
 use App\Models\Payment;
 use App\Models\Product;
 use App\Services\CheckoutService;
+use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -157,7 +158,7 @@ class CheckoutController extends Controller
         $amountSen = $this->cartTotalInSen($items);
         abort_if($amountSen <= 0, 422, 'Your cart is empty.');
 
-        $response = Http::withToken(config('services.stripe.secret'))
+        $response = $this->stripeHttp()
             ->asForm()
             ->post('https://api.stripe.com/v1/payment_intents', [
                 'amount'                 => $amountSen,
@@ -191,7 +192,7 @@ class CheckoutController extends Controller
             $fail('This payment has already been used for another order.');
         }
 
-        $response = Http::withToken((string) config('services.stripe.secret'))
+        $response = $this->stripeHttp()
             ->get('https://api.stripe.com/v1/payment_intents/' . urlencode($intentId));
 
         if ($response->failed()
@@ -202,6 +203,21 @@ class CheckoutController extends Controller
         }
 
         return $intentId;
+    }
+
+    /**
+     * Build an HTTP client for Stripe API calls, enabling Windows native CA store
+     * so cURL verifies TLS certificates without a manual php.ini curl.cainfo path.
+     */
+    private function stripeHttp(): PendingRequest
+    {
+        $client = Http::withToken((string) config('services.stripe.secret'));
+
+        if (PHP_OS_FAMILY === 'Windows' && defined('CURLSSLOPT_NATIVE_CA')) {
+            $client->withOptions(['curl' => [CURLOPT_SSL_OPTIONS => CURLSSLOPT_NATIVE_CA]]);
+        }
+
+        return $client;
     }
 
     /**
