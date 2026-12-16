@@ -21,7 +21,7 @@
             <label for="shopping-assistant-message">Your message</label>
             <div>
                 <input id="shopping-assistant-message" name="message" maxlength="1000" required
-                       placeholder="Is the RTX 4070 in stock?" autocomplete="off">
+                       placeholder="Build a gaming PC under RM 4,000" autocomplete="off">
                 <button type="submit" class="btn btn-primary">Send</button>
             </div>
         </form>
