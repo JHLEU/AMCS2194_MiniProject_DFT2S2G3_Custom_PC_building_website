@@ -86,8 +86,25 @@ class ChatController extends Controller
 
     private function sessionId(Request $request): string
     {
-        $key = 'shopping_chat.' . ($request->user()?->id ?? 'guest');
+        $userId = $request->user()?->id;
 
-        return $request->session()->remember($key, fn () => ChatLog::SHOPPING_PREFIX . Str::uuid());
+        if ($userId === null) {
+            return $request->session()->remember('shopping_chat.guest', fn () => ChatLog::SHOPPING_PREFIX . Str::uuid());
+        }
+
+        $key = 'shopping_chat.' . $userId;
+        if ($request->session()->has($key)) {
+            return (string) $request->session()->get($key);
+        }
+
+        $existingSessionId = ChatLog::where('customer_id', $userId)
+            ->where('session_id', 'like', ChatLog::SHOPPING_PREFIX . '%')
+            ->latest('id')
+            ->value('session_id');
+
+        $sessionId = $existingSessionId ?: (ChatLog::SHOPPING_PREFIX . Str::uuid());
+        $request->session()->put($key, $sessionId);
+
+        return $sessionId;
     }
 }
