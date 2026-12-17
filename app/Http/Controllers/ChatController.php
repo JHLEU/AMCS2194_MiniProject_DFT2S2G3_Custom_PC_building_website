@@ -42,6 +42,21 @@ class ChatController extends Controller
         return $this->history($request);
     }
 
+    public function endHandoff(Request $request): JsonResponse
+    {
+        $sessionId = $this->sessionId($request);
+        if (ChatLog::handedOff($sessionId)) {
+            ChatLog::create([
+                'session_id' => $sessionId,
+                'customer_id' => $request->user()?->id,
+                'sender_type' => ChatLog::SENDER_BOT,
+                'message' => ChatLog::END_HANDOFF_MESSAGE,
+            ]);
+        }
+
+        return $this->history($request);
+    }
+
     public function send(Request $request, ShoppingAssistant $assistant, GeminiClient $gemini): JsonResponse
     {
         $message = trim($request->validate(['message' => ['required', 'string', 'max:1000']])['message']);

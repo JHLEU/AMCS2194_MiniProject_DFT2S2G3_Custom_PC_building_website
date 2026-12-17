@@ -5,7 +5,8 @@
     <section id="chat-widget-window" hidden aria-labelledby="chat-widget-title"
              data-history-url="{{ route('shopping-chat.history') }}"
              data-send-url="{{ route('shopping-chat.send') }}"
-             data-handoff-url="{{ route('shopping-chat.handoff') }}">
+             data-handoff-url="{{ route('shopping-chat.handoff') }}"
+             data-end-handoff-url="{{ route('shopping-chat.end-handoff') }}">
         <header>
             <div>
                 <h2 id="chat-widget-title">GOPC Live Support</h2>
@@ -26,5 +27,6 @@
             </div>
         </form>
         <button type="button" id="chat-handoff-btn" class="btn btn-outline btn-sm">Talk to a specialist</button>
+        <button type="button" id="chat-end-handoff-btn" class="btn btn-outline btn-sm" hidden>End human support</button>
     </section>
 </div>

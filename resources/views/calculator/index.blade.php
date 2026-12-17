@@ -72,12 +72,6 @@
                 </select>
             </div>
         </div>
-
-        <div style="display: flex; justify-content: flex-end; margin-top: 8px;">
-            <button type="button" id="evaluate-calc-btn" class="btn btn-primary">
-                Calculate Benchmark Scores &rarr;
-            </button>
-        </div>
     </div>
 
     <!-- Results Display: 4 Parameters -->
@@ -193,7 +187,6 @@
         const ramSelect = document.getElementById('calc-ram');
         const storageSelect = document.getElementById('calc-storage');
 
-        document.getElementById('evaluate-calc-btn').addEventListener('click', performCalculation);
         cpuSelect.addEventListener('change', performCalculation);
         gpuSelect.addEventListener('change', performCalculation);
         ramSelect.addEventListener('change', performCalculation);
