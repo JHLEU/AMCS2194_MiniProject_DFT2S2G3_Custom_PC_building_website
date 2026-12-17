@@ -101,10 +101,12 @@
     border-radius: 8px;
 }
 
-#chat-handoff-btn:not([hidden]) {
+#chat-handoff-btn:not([hidden]),
+#chat-end-handoff-btn:not([hidden]) {
     align-self: flex-start;
 }
 
-#chat-handoff-btn[hidden] {
+#chat-handoff-btn[hidden],
+#chat-end-handoff-btn[hidden] {
     display: none;
 }

@@ -3,6 +3,7 @@
     const panel = document.getElementById('chat-widget-window');
     const closeButton = document.getElementById('chat-close-btn');
     const handoffButton = document.getElementById('chat-handoff-btn');
+    const endHandoffButton = document.getElementById('chat-end-handoff-btn');
     const channel = document.getElementById('chat-widget-channel');
     const form = document.getElementById('shopping-assistant-form');
     const input = document.getElementById('shopping-assistant-message');
@@ -62,6 +63,7 @@
         humanSupport = data.human_support;
         channel.textContent = humanSupport ? 'Human support' : 'AI shopping assistant';
         handoffButton.hidden = humanSupport;
+        if (endHandoffButton) endHandoffButton.hidden = !humanSupport;
         input.placeholder = humanSupport ? 'Write to our support team' : 'Is the RTX 4070 in stock?';
 
         const snapshot = JSON.stringify(data.messages);
@@ -76,6 +78,9 @@
 
         if (humanSupport && !panel.hidden && !pollTimer) {
             pollTimer = setInterval(refresh, 5000);
+        } else if (!humanSupport && pollTimer) {
+            clearInterval(pollTimer);
+            pollTimer = undefined;
         }
     }
 
@@ -100,6 +105,7 @@
         revision++;
         send.disabled = true;
         handoffButton.disabled = true;
+        if (endHandoffButton) endHandoffButton.disabled = true;
         status.textContent = pending;
         try {
             await action();
@@ -110,6 +116,7 @@
             busy = false;
             send.disabled = false;
             handoffButton.disabled = false;
+            if (endHandoffButton) endHandoffButton.disabled = false;
         }
     }
 
@@ -142,6 +149,13 @@
             updateConversation(await request(panel.dataset.handoffUrl, {}));
             if (!panel.hidden) input.focus();
         }, 'Requesting human support...');
+    });
+
+    endHandoffButton?.addEventListener('click', () => {
+        run(async () => {
+            updateConversation(await request(panel.dataset.endHandoffUrl, {}));
+            if (!panel.hidden) input.focus();
+        }, 'Ending human support...');
     });
 
     form.addEventListener('submit', (event) => {

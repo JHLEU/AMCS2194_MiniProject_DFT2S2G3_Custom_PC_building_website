@@ -17,6 +17,7 @@ class ChatLog extends Model
 
     public const SHOPPING_PREFIX = 'shop-';
     public const HANDOFF_MESSAGE = 'You requested human support. A specialist can now see this conversation and reply here.';
+    public const END_HANDOFF_MESSAGE = 'You ended human support. The AI shopping assistant is back to help.';
 
     public function scopeHumanQueue(Builder $query): Builder
     {
@@ -29,8 +30,27 @@ class ChatLog extends Model
 
     public static function handedOff(string $sessionId): bool
     {
-        return self::where('session_id', $sessionId)->where('sender_type', self::SENDER_BOT)
-            ->where('message', self::HANDOFF_MESSAGE)->exists();
+        $lastControl = self::where('session_id', $sessionId)
+            ->where('sender_type', self::SENDER_BOT)
+            ->whereIn('message', [self::HANDOFF_MESSAGE, self::END_HANDOFF_MESSAGE])
+            ->latest('id')
+            ->first();
+
+        if (! $lastControl || $lastControl->message === self::END_HANDOFF_MESSAGE) {
+            return false;
+        }
+
+        $hasCustomerMessageAfterHandoff = self::where('session_id', $sessionId)
+            ->where('sender_type', self::SENDER_CUSTOMER)
+            ->where('id', '>', $lastControl->id)
+            ->exists();
+
+        if ($hasCustomerMessageAfterHandoff) {
+            return true;
+        }
+
+        return $lastControl->created_at !== null
+            && $lastControl->created_at->gt(now()->subMinutes(5));
     }
 
     public const SENDER_TYPES = [

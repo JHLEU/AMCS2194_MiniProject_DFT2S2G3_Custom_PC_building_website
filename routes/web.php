@@ -88,6 +88,8 @@ Route::prefix('api/shopping-chat')->name('shopping-chat.')->group(function () {
         ->middleware('throttle:12,1,shopping-send')->block(20, 15)->name('send');
     Route::post('/handoff', [\App\Http\Controllers\ChatController::class, 'handoff'])
         ->middleware('throttle:5,1,shopping-handoff')->block(20, 15)->name('handoff');
+    Route::post('/end-handoff', [\App\Http\Controllers\ChatController::class, 'endHandoff'])
+        ->middleware('throttle:5,1,shopping-end-handoff')->block(20, 15)->name('end-handoff');
 });
 
 // Customer Live Chat Service API (Module 8: live-chat-service)
